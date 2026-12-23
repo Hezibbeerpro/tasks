@@ -69,6 +69,9 @@ async function flush() {
   } finally { flushing = false; }
 }
 
+/** Time passed: redraw, so tasks whose hour is near move up even when the sheet has no news. */
+function rise() { if (view) render(); }
+
 async function refresh() {
   if (pending || !localStorage.getItem(CODE)) return;
   if (outbox().length) { await flush(); return; }
@@ -122,10 +125,27 @@ function el(tag, cls, text) {
 const DAYS = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];
 function dayText(iso) {
   const d = noon(iso), gap = Math.round((d - noon(view.day)) / 864e5);
+  if (gap === 0) return 'היום';
   if (gap === 1) return 'מחר';
   const text = d.getDate() + '.' + (d.getMonth() + 1);
   return gap > 1 && gap < 7 ? 'יום ' + DAYS[d.getDay()] + '׳, ' + text
     : d.getFullYear() === noon(view.day).getFullYear() ? text : text + '.' + d.getFullYear();
+}
+
+/** "כל יום בשעה 23:00"; an every-few-hours task has no single hour to name. */
+function repeatLine(i) {
+  if (!i.repeat || !i.time || i.fields?.repeat === 'שעות') return i.repeat;
+  return i.repeat.replace(/(, עד .*|, \d+ פעמים)?$/, (_, end) => ' בשעה ' + i.time + (end || ''));
+}
+
+// Minutes into the task day: 01:00 is the end of tonight, not the start of the morning.
+const minutes = (h, m) => (h < 2 ? h + 24 : h) * 60 + m;
+
+/** A repeating task whose hour is still far off is a future task; it rises an hour before. */
+function laterToday(i) {
+  if (!i.repeat || !i.time) return false;
+  const now = new Date();
+  return minutes(...i.time.split(':').map(Number)) > minutes(now.getHours(), now.getMinutes()) + 60;
 }
 
 function card(item, group) {
@@ -139,13 +159,13 @@ function card(item, group) {
   tick.append(box);
   const open = el('button', 'open'); open.type = 'button';
   open.append(el('span', 'title', item.title));
-  const sub = [item.note, item.repeat].filter(Boolean).join(' · ');
+  const sub = [item.note, repeatLine(item)].filter(Boolean).join(' · ');
   if (sub) open.append(el('span', 'sub', sub));
   if (item.waiting && !done) open.append(el('span', 'wait', 'מחכה מ־' + item.waiting));
   if (item.problem) open.append(el('span', 'problem', item.problem));
   open.addEventListener('click', () => { if (!item.saving) edit(item); });
   li.append(tick, open);
-  const when = done ? '' : [group === 'later' && dayText(item.date), item.time].filter(Boolean).join(' ');
+  const when = done ? '' : [group === 'later' && dayText(item.date), !(group === 'later' && repeatLine(item) !== item.repeat) && item.time].filter(Boolean).join(' ');
   if (when) li.append(el('span', 'when', when));
   return li;
 }
@@ -177,9 +197,12 @@ function render() {
   $('date').textContent = noon(view.day).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
   $('progress').max = all || 1; $('progress').value = done;
   $('progress-text').textContent = all ? done + ' מתוך ' + all + ' בוצעו' : '';
+  const now = view.today.filter(i => !laterToday(i));
+  const tonight = view.today.filter(laterToday).sort((a, b) => minutes(...a.time.split(':').map(Number)) - minutes(...b.time.split(':').map(Number)));
+  const none = tonight.length ? 'אין משימות כרגע' : done ? 'הכול בוצע להיום' : 'אין משימות להיום';
   $('lists').replaceChildren(
-    ...(view.today.length ? section('', view.today, 'today') : [el('p', 'empty', done ? 'הכול בוצע להיום' : 'אין משימות להיום')]),
-    ...section('בהמשך', view.later, 'later'), ...section('בוצע', view.done, 'done'));
+    ...(now.length ? section('', now, 'today') : [el('p', 'empty', none)]),
+    ...section('בהמשך', [...tonight, ...view.later], 'later'), ...section('בוצע', view.done, 'done'));
   if (focus) document.querySelector('.task[data-id="' + CSS.escape(focus) + '"] input')?.focus({ preventScroll: true });
   if (!before.size || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   document.querySelectorAll('.task').forEach(n => { // each card glides from where it was
@@ -398,8 +421,8 @@ function start() {
   if (view) render(); else $('lists').replaceChildren(...Array.from({ length: 5 }, () => el('div', 'ghost')));
   refresh();
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { rise(); refresh(); } });
 addEventListener('online', refresh);
-setInterval(() => { if (!document.hidden) refresh(); }, 5 * 60 * 1000);
+setInterval(() => { if (!document.hidden) { rise(); refresh(); } }, 5 * 60 * 1000);
 start();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
