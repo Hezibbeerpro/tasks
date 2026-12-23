@@ -22,7 +22,7 @@ http.createServer((req, res) => {
     req.on('end', () => setTimeout(() => res.end(back.ctx.doPost({ postData: { contents: body } }).text), 400));
     return;
   }
-  if (url === '/config.js') { res.setHeader('Content-Type', 'text/javascript'); return res.end("window.TASKS_API='/api'"); }
+  if (url === '/config.js' && !process.env.REAL) { res.setHeader('Content-Type', 'text/javascript'); return res.end("window.TASKS_API='/api'"); }
   const file = path.join(root, url === '/' ? 'index.html' : url);
   if (!types[path.extname(file)] || !file.startsWith(root) || !fs.existsSync(file)) { res.statusCode = 404; return res.end(); }
   res.setHeader('Content-Type', types[path.extname(file)] + ';charset=utf-8');
