@@ -107,19 +107,30 @@ test('unreadable values are reported, not hidden', () => {
   assert.match(a.post({ action: 'view' }).view.today[0].problem, /תאריך, חזרה/);
 });
 
-test('AI answer: applies, and only proposes deletions', () => {
+test('star: kept in the sheet, and off again', () => {
   const a = at('2026-12-23 10:00');
-  a.seed([{ title: 'x', id: 'x', date: '2026-12-20' }, { title: 'y', id: 'y', date: '2026-12-20', time: '09:00' }]);
-  a.store.ANTHROPIC_API_KEY = 'k';
-  const none = Object.fromEntries(a.get('EDITABLE').map(k => [k, '']));
-  let sent;
-  a.ctx.UrlFetchApp = { fetch: (u, o) => { sent = JSON.parse(o.payload); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ reply: 'ok', actions: [
-    { ...none, type: 'add', id: '', title: 'new', date: '2026-12-25' }, { ...none, type: 'done', id: 'x' },
-    { ...none, type: 'update', id: 'y', time: '-' }, { ...none, type: 'remove', id: 'y' }, { ...none, type: 'done', id: 'zzz' }] }) }] }) }; } };
-  const r = a.post({ action: 'ai', text: 'hi' });
-  assert.deepEqual(titles(r.view.later), ['new']); assert.deepEqual(titles(r.view.done), ['x']);
-  assert.equal(r.view.today[0].time, ''); assert.deepEqual(r.confirm, [{ id: 'y', title: 'y' }]);
-  assert.match(r.reply, /לא בוצע/); assert.equal(sent.model, 'claude-opus-5-6');
+  a.seed([{ title: 'x', id: 'x', date: '2026-12-23' }]);
+  const of = r => r.view.today[0].star;
+  assert.equal(of(a.post({ action: 'view' })), false);
+  assert.equal(of(a.post({ action: 'update', id: 'x', fields: { star: 'כן' } })), true);
+  assert.equal(of(a.post({ action: 'update', id: 'x', fields: { title: 'y' } })), true);
+  assert.equal(of(a.post({ action: 'update', id: 'x', fields: { star: '' } })), false);
+});
+
+test('a sheet from before stars gets the column by itself', () => {
+  const a = at('2026-12-23 10:00');
+  a.seed([{ title: 'x', id: 'x', date: '2026-12-23' }]);
+  const cells = a.sheets['משימות'].cells;
+  cells.forEach(l => l.pop());
+  a.post({ action: 'view' });
+  a.post({ action: 'update', id: 'x', fields: { star: 'כן' } });
+  assert.equal(cells[0].at(-1), 'כוכב'); assert.equal(cells[0].length, 18); assert.equal(cells[1][17], 'כן');
+  assert.ok(a.sheets['הוראות לקלוד דואט'].cells.some(l => /כוכב/.test(l[0])));
+});
+
+test('days written as words', () => {
+  assert.equal(on({ title: 'x', repeat: 'שבוע', days: 'שלישי', date: '2026-12-01' }, '2026-12-22'), true);
+  assert.equal(on({ title: 'x', repeat: 'שבוע', days: 'שלישי', date: '2026-12-01' }, '2026-12-23'), false);
 });
 
 test('today tab for Duet', () => {

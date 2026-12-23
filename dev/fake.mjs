@@ -11,7 +11,7 @@ export function load(clock) {
         setValues(v) { v.forEach((line, i) => line.forEach((x, j) => { (s.cells[r - 1 + i] ??= [])[c - 1 + j] = String(x).replace(/^'/, ''); })); return api; },
         setValue(v) { return api.setValues([[v]]); },
         getDisplayValues: () => Array.from({ length: h }, (_, i) => Array.from({ length: w }, (_, j) => s.cells[r - 1 + i]?.[c - 1 + j] ?? '')),
-        setNumberFormat: () => api,
+        setNumberFormat: () => api, setWrap: () => api,
       };
       return api;
     };
@@ -19,7 +19,7 @@ export function load(clock) {
       getRange: range,
       getDataRange: () => range(1, 1, s.cells.length, s.cells[0].length),
       deleteRow: r => s.cells.splice(r - 1, 1),
-      clearContents: () => { s.cells = []; return s; },
+      clearContents: () => { s.cells = []; return s; }, setRightToLeft: () => s, setColumnWidth: () => s,
     });
   };
   const book = { getSheetByName: n => sheets[n] || null, insertSheet: n => (sheets[n] = makeSheet()) };

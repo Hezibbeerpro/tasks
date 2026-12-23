@@ -106,7 +106,7 @@ function roll(v) {
     ? { ...i, date: day, occ: day }
     : i.date < day ? { ...i, waiting: noon(i.date).getDate() + '.' + (noon(i.date).getMonth() + 1) } : i);
   return {
-    day,
+    ...v, day,
     today: [...all.filter(i => i.repeat), ...all.filter(i => !i.repeat)],
     later: v.later.filter(i => i.date > day),
     done: v.done.filter(i => !i.repeat),
@@ -120,6 +120,19 @@ function el(tag, cls, text) {
   if (cls) n.className = cls;
   if (text) n.textContent = text;
   return n;
+}
+
+/** Pinned to the top of the page; without it the task returns to its usual place. */
+function starButton(item) {
+  const b = el('button', 'star'), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1-5.4-3-5.4 3 1.1-6.1L3.2 9.6l6.1-.8z');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.append(path);
+  b.type = 'button'; b.disabled = !!item.saving; b.append(svg);
+  b.setAttribute('aria-pressed', String(!!item.star));
+  b.setAttribute('aria-label', 'כוכב: ' + item.title);
+  b.addEventListener('click', () => setStar(item.id, !item.star));
+  return b;
 }
 
 const DAYS = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];
@@ -165,8 +178,10 @@ function card(item, group) {
   if (item.problem) open.append(el('span', 'problem', item.problem));
   open.addEventListener('click', () => { if (!item.saving) edit(item); });
   li.append(tick, open);
+  if (group !== 'done' && (item.date > view.day || laterToday(item))) group = 'later'; // also when pinned to the top
   const when = done ? '' : [group === 'later' && dayText(item.date), !(group === 'later' && repeatLine(item) !== item.repeat) && item.time].filter(Boolean).join(' ');
   if (when) li.append(el('span', 'when', when));
+  if (view.stars && !done) li.append(starButton(item)); // an older script cannot keep stars
   return li;
 }
 
@@ -192,18 +207,22 @@ const doneToday = i => {
 
 function render() {
   const before = new Map([...document.querySelectorAll('.task')].map(n => [n.dataset.id, n.getBoundingClientRect().top]));
-  const focus = document.activeElement?.closest?.('.task')?.dataset.id;
+  const active = document.activeElement, focus = active?.closest?.('.task')?.dataset.id;
+  const part = active?.classList.contains('star') ? '.star' : 'input';
   const done = view.done.filter(doneToday).length, all = done + view.today.length;
   $('date').textContent = noon(view.day).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
   $('progress').max = all || 1; $('progress').value = done;
   $('progress-text').textContent = all ? done + ' מתוך ' + all + ' בוצעו' : '';
+  const starred = i => view.stars && i.star, usual = i => !starred(i);
   const now = view.today.filter(i => !laterToday(i));
   const tonight = view.today.filter(laterToday).sort((a, b) => minutes(...a.time.split(':').map(Number)) - minutes(...b.time.split(':').map(Number)));
+  const later = [...tonight, ...view.later];
+  const top = [...[...now, ...later].filter(starred), ...now.filter(usual)];
   const none = tonight.length ? 'אין משימות כרגע' : done ? 'הכול בוצע להיום' : 'אין משימות להיום';
   $('lists').replaceChildren(
-    ...(now.length ? section('', now, 'today') : [el('p', 'empty', none)]),
-    ...section('בהמשך', [...tonight, ...view.later], 'later'), ...section('בוצע', view.done, 'done'));
-  if (focus) document.querySelector('.task[data-id="' + CSS.escape(focus) + '"] input')?.focus({ preventScroll: true });
+    ...(top.length ? section('', top, 'today') : [el('p', 'empty', none)]),
+    ...section('בהמשך', later.filter(usual), 'later'), ...section('בוצע', view.done, 'done'));
+  if (focus) document.querySelector('.task[data-id="' + CSS.escape(focus) + '"] ' + part)?.focus({ preventScroll: true });
   if (!before.size || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   document.querySelectorAll('.task').forEach(n => { // each card glides from where it was
     const old = before.get(n.dataset.id), top = n.getBoundingClientRect().top;
@@ -225,6 +244,17 @@ function toggle(item, done) {
   keep(); render();
   outbox([...outbox().filter(j => j.id !== item.id || (flushing && j === outbox()[0])), { key: Date.now() + '-' + Math.random(), id: item.id, done, occ: item.occ, day: view.day }]);
   flush();
+}
+
+function setStar(id, on) {
+  const put = v => { GROUPS.forEach(g => { view[g] = view[g].map(i => i.id === id ? { ...i, star: v } : i); }); keep(); render(); };
+  put(on);
+  send({ action: 'update', id, fields: { star: on ? 'כן' : '' } }).catch(async e => {
+    if (!localStorage.getItem(CODE)) return;
+    put(!on);
+    await refresh();
+    say('הכוכב לא נשמר: ' + e.message);
+  });
 }
 
 /** Something did not reach the sheet: go back to what the sheet says. */
