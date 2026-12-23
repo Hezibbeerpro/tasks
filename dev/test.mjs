@@ -137,3 +137,8 @@ test('a date alone, and midnight itself', () => {
   a.clock.now = '2026-12-24 00:00';
   assert.equal(a.post({ action: 'view' }).view.day, '2026-12-23');
 });
+
+test('the page was stamped after its last change (node dev/stamp.mjs)', async () => {
+  const { sw, version } = (await import('./stamp.mjs')).stamp();
+  assert.ok(sw.includes(`VERSION = '${version}'`));
+});

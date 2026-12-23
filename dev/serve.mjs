@@ -14,12 +14,12 @@ back.seed([
   { title: 'לכתוב מייל', date: iso(0), time: '09:00' }, { title: 'לחדש ביטוח', date: iso(4), note: 'להשוות מחירים' },
   { title: 'לנקות מסננים', repeat: 'חודש', date: iso(-20) }, { title: 'לקנות נורה', date: iso(-3), doneAt: iso(-1) + ' 10:00' },
 ]);
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+const types = { '.woff2': 'font/woff2', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 http.createServer((req, res) => {
   const url = req.url.split('?')[0];
   if (req.method === 'POST') {
     let body = ''; req.on('data', d => { body += d; });
-    req.on('end', () => setTimeout(() => res.end(back.ctx.doPost({ postData: { contents: body } }).text), 400));
+    req.on('end', () => setTimeout(() => res.end(back.ctx.doPost({ postData: { contents: body } }).text), 1500));
     return;
   }
   if (url === '/config.js' && !process.env.REAL) { res.setHeader('Content-Type', 'text/javascript'); return res.end("window.TASKS_API='/api'"); }

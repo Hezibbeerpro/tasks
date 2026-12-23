@@ -2,14 +2,18 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; manifest-src 'self'; connect-src 'self' https://script.google.com https://*.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; worker-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self' https://script.google.com https://*.googleusercontent.com; base-uri 'none'; form-action 'none'">
 <title>משימות</title>
 <link rel="icon" href="icon.svg">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap">
+<link rel="preconnect" href="https://script.google.com" crossorigin>
+<link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
+<link rel="preload" href="fonts/rubik-hebrew.woff2" as="font" type="font/woff2" crossorigin>
+<meta name="theme-color" content="#eff3f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141816" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -24,10 +28,23 @@
 </main>
 
 <main id="app" hidden>
+  <header>
+    <div>
+      <h1>היום</h1>
+      <p id="date"></p>
+    </div>
+    <p id="progress-text"></p>
+    <progress id="progress" max="1" value="0" aria-labelledby="progress-text"></progress>
+  </header>
   <form id="bar">
     <textarea id="text" rows="1" aria-label="משימה חדשה או בקשה ל-AI" placeholder="משימה חדשה, או בקשה ל־AI"></textarea>
     <div class="bar-row">
-      <input id="when" type="date" aria-label="תאריך, לא חובה">
+      <fieldset id="when" aria-label="מתי">
+        <label><input type="radio" name="when" value="0" checked><span>היום</span></label>
+        <label><input type="radio" name="when" value="1"><span>מחר</span></label>
+        <label><input type="radio" name="when" value="pick"><span id="pick-text">תאריך</span></label>
+        <input id="pick" type="date" aria-label="תאריך" tabindex="-1">
+      </fieldset>
       <span class="grow"></span>
       <button type="button" id="ask">AI</button>
       <button class="primary" id="add">הוספה</button>

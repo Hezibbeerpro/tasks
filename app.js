@@ -1,6 +1,6 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const CODE = 'tasks.code', CACHE = 'tasks.view';
+const CODE = 'tasks.code', CACHE = 'tasks.view', OUTBOX = 'tasks.outbox';
 let view = null, history = [], pending = 0, chain = Promise.resolve(), editing = null;
 
 /* ---------- talking to the sheet ---------- */
@@ -10,12 +10,12 @@ async function call(body) {
   try {
     // text/plain keeps this a "simple" request, which Apps Script can answer.
     res = await fetch(window.TASKS_API, {
-      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      method: 'POST', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ code: localStorage.getItem(CODE), ...body }),
     });
     if (!res.ok) throw new Error();
     res = await res.json();
-  } catch { throw new Error('אין חיבור לגיליון'); }
+  } catch { throw Object.assign(new Error('אין חיבור לגיליון'), { offline: true }); }
   if (res.error === 'code') { signOut('הקוד לא נכון'); throw new Error('הקוד לא נכון'); }
   if (res.error) throw new Error(res.message);
   return res;
@@ -27,19 +27,57 @@ function send(body) {
   const run = chain.then(() => call(body)).finally(() => { pending--; });
   chain = run.catch(() => {});
   return run.then(r => {
-    if (!pending) { view = r.view; localStorage.setItem(CACHE, JSON.stringify(view)); render(); say(''); }
+    if (!pending && !outbox().length) show(r.view);
     return r;
   });
 }
 
+function show(next) {
+  say('');
+  if (JSON.stringify(next) === JSON.stringify(view)) return;
+  view = next; keep(); render();
+}
+const keep = () => localStorage.setItem(CACHE, JSON.stringify(view));
+
+/* Ticks are written down here first, so closing the page or losing the network loses nothing. */
+function outbox(next) {
+  if (next) localStorage.setItem(OUTBOX, JSON.stringify(next));
+  try { return JSON.parse(localStorage.getItem(OUTBOX)) || []; } catch { return []; }
+}
+let flushing = false;
+async function flush() {
+  if (flushing) return;
+  flushing = true;
+  try {
+    for (let job; (job = outbox()[0]);) {
+      // A repeating task ticked on a day that has passed must not tick the new day.
+      const late = job.occ && job.day !== today();
+      const drop = () => outbox(outbox().filter(j => j.key !== job.key));
+      if (late) { drop(); continue; }
+      try {
+        const r = await call({ action: 'done', id: job.id, done: job.done, occ: job.occ });
+        drop();
+        if (!pending && !outbox().length) show(r.view);
+      } catch (e) {
+        if (!localStorage.getItem(CODE)) return;
+        if (e.offline) { say('אין חיבור. הסימונים נשמרו כאן ויישלחו כשהחיבור יחזור'); return; }
+        drop();
+        await send({ action: 'view' }).catch(() => {});
+        say('הסימון לא נשמר: ' + e.message);
+      }
+    }
+  } finally { flushing = false; }
+}
+
 async function refresh() {
   if (pending || !localStorage.getItem(CODE)) return;
+  if (outbox().length) { await flush(); return; }
   try { await send({ action: 'view' }); }
   catch (e) { if (localStorage.getItem(CODE)) say(e.message + (view ? '. מוצגת הרשימה האחרונה שנשמרה כאן' : '')); }
 }
 
 function signOut(message) {
-  localStorage.removeItem(CODE); localStorage.removeItem(CACHE);
+  localStorage.removeItem(CODE); localStorage.removeItem(CACHE); localStorage.removeItem(OUTBOX);
   view = null; history = [];
   $('lists').replaceChildren(); $('chat').replaceChildren(); $('chat').hidden = true;
   $('app').hidden = true; $('login').hidden = false;
@@ -47,6 +85,30 @@ function signOut(message) {
 }
 
 function say(text) { $('status').textContent = text; $('status').hidden = !text; }
+
+/* ---------- the day ---------- */
+
+const local = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const noon = day => new Date(day + 'T12:00:00');
+const shift = (day, n) => { const d = noon(day); d.setDate(d.getDate() + n); return local(d); };
+const today = () => local(new Date(Date.now() - 2 * 36e5)); // the day turns over at 02:00
+
+/** A list saved yesterday, brought to today, so the morning opens at once and right. */
+function roll(v) {
+  const day = today();
+  if (!v || v.day >= day) return v;
+  const again = v.done.filter(i => i.repeat === 'כל יום').map(i => ({ ...i, doneAt: '' }));
+  const due = v.later.filter(i => i.date <= day);
+  const all = [...v.today.filter(i => !i.repeat || i.repeat === 'כל יום'), ...again, ...due].map(i => i.repeat
+    ? { ...i, date: day, occ: day }
+    : i.date < day ? { ...i, waiting: noon(i.date).getDate() + '.' + (noon(i.date).getMonth() + 1) } : i);
+  return {
+    day,
+    today: [...all.filter(i => i.repeat), ...all.filter(i => !i.repeat)],
+    later: v.later.filter(i => i.date > day),
+    done: v.done.filter(i => !i.repeat),
+  };
+}
 
 /* ---------- the lists ---------- */
 
@@ -59,20 +121,21 @@ function el(tag, cls, text) {
 
 const DAYS = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];
 function dayText(iso) {
-  const d = new Date(iso + 'T12:00:00'), gap = Math.round((d - new Date(view.day + 'T12:00:00')) / 864e5);
+  const d = noon(iso), gap = Math.round((d - noon(view.day)) / 864e5);
   if (gap === 1) return 'מחר';
   const text = d.getDate() + '.' + (d.getMonth() + 1);
   return gap > 1 && gap < 7 ? 'יום ' + DAYS[d.getDay()] + '׳, ' + text
-    : d.getFullYear() === new Date(view.day + 'T12:00:00').getFullYear() ? text : text + '.' + d.getFullYear();
+    : d.getFullYear() === noon(view.day).getFullYear() ? text : text + '.' + d.getFullYear();
 }
 
 function card(item, group) {
   const done = group === 'done';
-  const li = el('li', 'task' + (item.small ? ' small' : '') + (done ? ' done' : ''));
+  const li = el('li', 'task' + (item.small ? ' small' : '') + (done ? ' done' : '') + (item.saving ? ' saving' : ''));
+  li.dataset.id = item.id;
   const tick = el('label', 'tick'), box = el('input');
-  box.type = 'checkbox'; box.checked = done;
+  box.type = 'checkbox'; box.checked = done; box.disabled = !!item.saving;
   box.setAttribute('aria-label', item.title);
-  box.addEventListener('change', () => toggle(item, group, box.checked));
+  box.addEventListener('change', () => toggle(item, box.checked));
   tick.append(box);
   const open = el('button', 'open'); open.type = 'button';
   open.append(el('span', 'title', item.title));
@@ -80,63 +143,134 @@ function card(item, group) {
   if (sub) open.append(el('span', 'sub', sub));
   if (item.waiting && !done) open.append(el('span', 'wait', 'מחכה מ־' + item.waiting));
   if (item.problem) open.append(el('span', 'problem', item.problem));
-  open.addEventListener('click', () => edit(item));
+  open.addEventListener('click', () => { if (!item.saving) edit(item); });
   li.append(tick, open);
   const when = done ? '' : [group === 'later' && dayText(item.date), item.time].filter(Boolean).join(' ');
   if (when) li.append(el('span', 'when', when));
   return li;
 }
 
-function section(name, items, group, empty) {
-  if (!items.length && !empty) return [];
+function section(name, items, group) {
+  if (!items.length) return [];
   const ul = el('ul');
   ul.append(...items.map(i => card(i, group)));
-  return [el('h2', '', name), items.length ? ul : el('p', 'empty', empty)];
+  if (group === 'today') return [ul];
+  if (group !== 'done') return [el('h2', '', name), ul];
+  const box = el('details'), sum = el('summary', '', name + ' ');
+  sum.append(el('span', 'count', String(items.length)));
+  box.open = localStorage.getItem('tasks.doneClosed') !== '1';
+  box.addEventListener('toggle', () => localStorage.setItem('tasks.doneClosed', box.open ? '' : '1'));
+  box.append(sum, ul);
+  return [box];
 }
+
+const doneToday = i => {
+  if (!i.doneAt) return false;
+  const d = new Date(i.doneAt.replace(' ', 'T'));
+  return local(new Date(d - 2 * 36e5)) === view.day;
+};
 
 function render() {
+  const before = new Map([...document.querySelectorAll('.task')].map(n => [n.dataset.id, n.getBoundingClientRect().top]));
+  const focus = document.activeElement?.closest?.('.task')?.dataset.id;
+  const done = view.done.filter(doneToday).length, all = done + view.today.length;
+  $('date').textContent = noon(view.day).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('progress').max = all || 1; $('progress').value = done;
+  $('progress-text').textContent = all ? done + ' מתוך ' + all + ' בוצעו' : '';
   $('lists').replaceChildren(
-    ...section('היום', view.today, 'today', 'אין משימות פתוחות להיום'),
-    ...section('בהמשך', view.later, 'later'),
-    ...section('בוצע', view.done, 'done'));
+    ...(view.today.length ? section('', view.today, 'today') : [el('p', 'empty', done ? 'הכול בוצע להיום' : 'אין משימות להיום')]),
+    ...section('בהמשך', view.later, 'later'), ...section('בוצע', view.done, 'done'));
+  if (focus) document.querySelector('.task[data-id="' + CSS.escape(focus) + '"] input')?.focus({ preventScroll: true });
+  if (!before.size || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  document.querySelectorAll('.task').forEach(n => { // each card glides from where it was
+    const old = before.get(n.dataset.id), top = n.getBoundingClientRect().top;
+    if (!top && !n.offsetHeight) return;
+    if (old === undefined) n.animate([{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: 'ease-out' });
+    else if (Math.abs(old - top) > 1) n.animate([{ transform: 'translateY(' + (old - top) + 'px)' }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  });
 }
 
-function toggle(item, group, done) {
-  // Move it at once; the sheet's answer then sets the exact place.
-  view[group] = view[group].filter(i => i !== item);
+const GROUPS = ['today', 'later', 'done'];
+const take = id => GROUPS.forEach(g => { view[g] = view[g].filter(i => i.id !== id); });
+
+function toggle(item, done) {
+  // The page answers at once; the sheet follows, and its reply sets the exact place.
+  take(item.id);
+  const now = new Date(), moved = { ...item, doneAt: done ? local(now) + ' ' + now.toTimeString().slice(0, 5) : '' };
   const to = done ? 'done' : item.date > view.day ? 'later' : 'today';
-  view[to] = done ? [item, ...view[to]] : [...view[to], item];
-  render();
-  send({ action: 'done', id: item.id, done, occ: item.occ }).catch(e => failed(e, 'הסימון לא נשמר'));
+  view[to] = done ? [moved, ...view[to]] : [...view[to], moved];
+  keep(); render();
+  outbox([...outbox().filter(j => j.id !== item.id || (flushing && j === outbox()[0])), { key: Date.now() + '-' + Math.random(), id: item.id, done, occ: item.occ, day: view.day }]);
+  flush();
 }
 
-async function failed(e, what) {
+/** Something did not reach the sheet: go back to what the sheet says. */
+async function failed(e, what, before) {
   if (!localStorage.getItem(CODE)) return;
+  view = before; keep(); render();
   await refresh();
-  const saved = localStorage.getItem(CACHE);
-  if (!pending && saved) { view = JSON.parse(saved); render(); }
   say(what + ': ' + e.message);
+}
+const copy = () => JSON.parse(JSON.stringify(view));
+
+function remove(id) {
+  const before = copy();
+  take(id); keep(); render();
+  send({ action: 'remove', id }).catch(e => failed(e, 'המשימה לא נמחקה', before));
 }
 
 /* ---------- adding and AI ---------- */
 
 const text = $('text');
+const pick = $('pick');
 function grow() { text.style.height = 'auto'; text.style.height = text.scrollHeight + 'px'; }
 text.addEventListener('input', grow);
 text.addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('bar').requestSubmit($('add')); }
 });
+// The row of choices opens when you write, and leaves when you turn elsewhere.
+text.addEventListener('focus', () => $('bar').classList.add('on'));
+document.addEventListener('pointerdown', e => {
+  if (!e.target.closest('#bar') && !text.value.trim()) $('bar').classList.remove('on');
+});
+
+const whenBox = v => document.querySelector('input[name="when"][value="' + v + '"]');
+whenBox('pick').addEventListener('click', () => { try { pick.showPicker(); } catch { pick.focus(); } });
+pick.addEventListener('change', () => {
+  const d = pick.value && noon(pick.value);
+  $('pick-text').textContent = d ? d.getDate() + '.' + (d.getMonth() + 1) : 'תאריך';
+  whenBox(d ? 'pick' : '0').checked = true;
+});
+function chosenDate() {
+  const v = document.querySelector('input[name="when"]:checked').value;
+  return v === 'pick' ? pick.value || today() : shift(today(), Number(v));
+}
 
 $('bar').addEventListener('submit', async e => {
   e.preventDefault();
   const title = text.value.trim();
   if (!title) return text.focus();
-  $('add').disabled = true;
+  const date = chosenDate(), id = 'new-' + Date.now();
+  text.value = ''; pick.value = ''; pick.dispatchEvent(new Event('change')); grow();
+  if (view) {
+    const group = date > view.day ? 'later' : 'today';
+    view[group].push({ id, title, date, note: '', repeat: '', time: '', occ: '', waiting: '', saving: true, fields: {} });
+    if (group === 'later') view.later.sort((a, b) => a.date.localeCompare(b.date));
+    render();
+  }
   try {
-    await send({ action: 'add', fields: { title, date: $('when').value } });
-    text.value = ''; $('when').value = ''; grow();
-  } catch (err) { say('המשימה לא נוספה: ' + err.message); }
-  $('add').disabled = false;
+    const r = await send({ action: 'add', fields: { title, date } });
+    if (view && view.today.concat(view.later).some(i => i.id === id)) { // ticks are still on their way
+      const fresh = r.view.today.concat(r.view.later).find(i => i.title === title && !GROUPS.some(g => view[g].some(o => o.id === i.id)));
+      GROUPS.forEach(g => { view[g] = view[g].map(i => i.id === id && fresh ? fresh : i); });
+      keep(); render();
+    }
+  } catch (err) {
+    if (!localStorage.getItem(CODE)) return;
+    if (view) { take(id); render(); }
+    if (!text.value) { text.value = title; grow(); }
+    say('המשימה לא נוספה: ' + err.message);
+  }
 });
 
 function bubble(cls, message) {
@@ -154,6 +288,7 @@ $('ask').addEventListener('click', async () => {
   if (!q) return text.focus();
   $('ask').disabled = true;
   text.value = ''; grow();
+  scrollTo({ top: 0, behavior: 'smooth' });
   bubble('me', q);
   const answer = bubble('ai', 'חושב…');
   try {
@@ -169,7 +304,7 @@ function confirmRemove({ id, title }) {
   const row = bubble('ai confirm', 'למחוק את "' + title + '"?');
   const yes = el('button', 'danger', 'מחיקה'), no = el('button', '', 'השארה');
   yes.type = no.type = 'button';
-  yes.onclick = () => { row.remove(); send({ action: 'remove', id }).catch(e => failed(e, 'המשימה לא נמחקה')); };
+  yes.onclick = () => { row.remove(); remove(id); };
   no.onclick = () => row.remove();
   row.append(yes, no);
 }
@@ -218,17 +353,32 @@ form.addEventListener('submit', async e => {
   fields.days = $('days').hidden ? '' : dayBoxes.filter(b => b.checked).map(b => b.value).join(',');
   fields.remind = f.remind.checked ? 'כן' : '';
   if (!fields.repeat) Object.assign(fields, { every: '', days: '', monthlyBy: '', untilTime: '', until: '', count: '' });
-  const save = form.querySelector('.primary');
-  save.disabled = true;
-  try { await send({ action: 'update', id: editing.id, fields }); $('editor').close(); }
-  catch (err) { $('edit-error').textContent = err.message; }
-  save.disabled = false;
+  const id = editing.id, before = copy(), item = editing;
+  const date = v => v && v !== item.fields.date;
+  $('editor').close();
+  // Show the simple changes now; the sheet works out repeats and places.
+  GROUPS.forEach(g => { view[g] = view[g].map(i => i.id !== id ? i : { ...i, title: fields.title,
+    time: i.repeat || fields.repeat ? i.time : fields.time.replace(/^0/, ''), fields: { ...i.fields, ...fields } }); });
+  if (date(fields.date) && !fields.repeat && !item.repeat && !item.doneAt) {
+    const moved = { ...view.today.concat(view.later).find(i => i.id === id), date: fields.date, waiting: '' };
+    take(id);
+    view[fields.date > view.day ? 'later' : 'today'].push(moved);
+    view.later.sort((a, b) => a.date.localeCompare(b.date));
+  }
+  render();
+  try { await send({ action: 'update', id, fields }); }
+  catch (err) {
+    if (!localStorage.getItem(CODE)) return;
+    view = before; render();
+    edit({ ...item, remind: !!fields.remind, fields: { ...item.fields, ...fields } });
+    $('edit-error').textContent = 'השינוי לא נשמר: ' + err.message;
+  }
 });
 $('cancel').addEventListener('click', () => $('editor').close());
 $('remove').addEventListener('click', () => {
   if (!confirm('למחוק את "' + editing.title + '" מהגיליון?')) return;
   $('editor').close();
-  send({ action: 'remove', id: editing.id }).catch(e => failed(e, 'המשימה לא נמחקה'));
+  remove(editing.id);
 });
 
 /* ---------- start ---------- */
@@ -244,10 +394,12 @@ function start() {
   if (!window.TASKS_API) { $('login').hidden = false; $('login-error').textContent = 'האתר עוד לא חובר לגיליון (config.js)'; return; }
   if (!localStorage.getItem(CODE)) { $('login').hidden = false; return; }
   $('login').hidden = true; $('app').hidden = false;
-  try { view = JSON.parse(localStorage.getItem(CACHE)); } catch { view = null; }
-  if (view) render(); else say('טוען…');
+  try { view = roll(JSON.parse(localStorage.getItem(CACHE))); } catch { view = null; }
+  if (view) render(); else $('lists').replaceChildren(...Array.from({ length: 5 }, () => el('div', 'ghost')));
   refresh();
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+addEventListener('online', refresh);
 setInterval(() => { if (!document.hidden) refresh(); }, 5 * 60 * 1000);
 start();
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

@@ -1,1 +1,1 @@
-{ "name": "משימות", "short_name": "משימות", "lang": "he", "dir": "rtl", "start_url": "./", "display": "standalone", "background_color": "#ffffff", "theme_color": "#ffffff", "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
+{ "name": "משימות", "short_name": "משימות", "lang": "he", "dir": "rtl", "start_url": "./", "display": "standalone", "background_color": "#eff3f1", "theme_color": "#eff3f1", "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
