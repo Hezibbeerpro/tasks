@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; manifest-src 'self'; connect-src 'self' https://script.google.com https://*.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<title>משימות</title>
+<link rel="icon" href="icon.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="login" hidden>
+  <form id="login-form">
+    <h1>משימות</h1>
+    <label for="code">קוד כניסה</label>
+    <input id="code" dir="ltr" autocomplete="current-password" autocapitalize="characters" spellcheck="false" required>
+    <button class="primary">כניסה</button>
+    <p id="login-error" class="error" role="alert"></p>
+  </form>
+</main>
+
+<main id="app" hidden>
+  <form id="bar">
+    <textarea id="text" rows="1" aria-label="משימה חדשה או בקשה ל-AI" placeholder="משימה חדשה, או בקשה ל־AI"></textarea>
+    <div class="bar-row">
+      <input id="when" type="date" aria-label="תאריך, לא חובה">
+      <span class="grow"></span>
+      <button type="button" id="ask">AI</button>
+      <button class="primary" id="add">הוספה</button>
+    </div>
+  </form>
+  <div id="chat" aria-live="polite" hidden></div>
+  <p id="status" role="status" hidden></p>
+  <div id="lists"></div>
+</main>
+
+<dialog id="editor">
+  <form id="edit-form">
+    <label>משימה<input name="title" required maxlength="500"></label>
+    <label>הערה<input name="note" maxlength="500"></label>
+    <div class="pair">
+      <label><span id="date-label">תאריך</span><input name="date" type="date" required></label>
+      <label>שעה<input name="time" type="time"></label>
+    </div>
+    <label>חזרה
+      <select name="repeat">
+        <option value="">ללא</option><option value="שעות">כל כמה שעות</option><option value="יום">יומית</option>
+        <option value="שבוע">שבועית</option><option value="חודש">חודשית</option><option value="שנה">שנתית</option>
+      </select>
+    </label>
+    <div id="repeat-box">
+      <label class="inline">כל <input name="every" type="number" min="1" max="999" placeholder="1"> <span id="unit"></span></label>
+      <fieldset id="days"><legend>בימים</legend></fieldset>
+      <label id="monthly">לפי
+        <select name="monthlyBy"><option value="">תאריך קבוע בחודש</option><option value="אותו יום בשבוע">אותו יום בשבוע (למשל שלישי השני)</option><option value="אותו יום בשבוע, האחרון בחודש">אותו יום בשבוע, האחרון בחודש</option></select>
+      </label>
+      <label id="until-time">עד שעה<input name="untilTime" type="time"></label>
+      <div class="pair">
+        <label>עד תאריך<input name="until" type="date"></label>
+        <label id="count">או אחרי מספר פעמים<input name="count" type="number" min="1" max="999"></label>
+      </div>
+    </div>
+    <label class="check"><input name="remind" type="checkbox"> תזכורת פעילה בקלוד דואט</label>
+    <label id="reminders">שעות תזכורת<input name="reminders" dir="ltr" placeholder="07:00, 09:30"></label>
+    <label>גודל<select name="size"><option value="">אוטומטי</option><option value="קטנה">קטנה</option><option value="גדולה">גדולה</option></select></label>
+    <p id="edit-error" class="error" role="alert"></p>
+    <div class="actions">
+      <button class="primary">שמירה</button>
+      <button type="button" id="cancel">ביטול</button>
+      <span class="grow"></span>
+      <button type="button" id="remove" class="danger">מחיקה</button>
+    </div>
+  </form>
+</dialog>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

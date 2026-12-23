@@ -1,0 +1,74 @@
+:root { color-scheme: light; --ink: #17181a; --soft: #5d6167; --line: #e1e3e7; --card: #f5f6f8; --green: #2e8b4f; --orange: #c94a0c; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: #fff; color: var(--ink); font: 400 16px/1.45 Rubik, Arial, sans-serif; }
+main { max-width: 640px; margin: 0 auto; padding: 16px 16px 64px; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 10px; background: #fff; cursor: pointer; }
+button:hover { background: var(--card); }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--green); border-color: var(--green); color: #fff; font-weight: 500; }
+button.primary:hover { background: #26753f; }
+button.danger { color: #b3261e; }
+:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+input, select, textarea { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid #c9ccd2; border-radius: 10px; background: #fff; }
+.grow { flex: 1; }
+.error { color: #b3261e; margin: 8px 0 0; }
+.error:empty { display: none; }
+
+#login-form { max-width: 320px; margin: 18vh auto 0; display: grid; gap: 10px; }
+#login-form h1 { margin: 0 0 8px; font-size: 26px; font-weight: 600; }
+
+#bar { border: 1px solid #c9ccd2; border-radius: 14px; padding: 8px; }
+#bar:focus-within { border-color: var(--green); }
+#text { border: 0; outline: 0; resize: none; display: block; max-height: 160px; }
+.bar-row { display: flex; gap: 8px; align-items: center; }
+#when { width: auto; border-color: transparent; color: var(--soft); }
+#chat { margin-top: 12px; display: grid; gap: 8px; }
+#chat p { margin: 0; padding: 8px 12px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#chat .me { background: var(--card); justify-self: start; }
+#chat .ai { border: 1px solid var(--line); }
+#chat .confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#chat .close { justify-self: end; min-height: 32px; border: 0; color: var(--soft); font-size: 14px; }
+#status { margin: 12px 0 0; padding: 8px 12px; border-radius: 10px; background: #fdf1e8; color: #8a3408; }
+
+h2 { margin: 28px 0 10px; font-size: 19px; font-weight: 600; }
+ul { list-style: none; margin: 0; padding: 0; }
+.task { display: flex; align-items: center; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); min-height: 56px; }
+.task.small { border-radius: 10px; min-height: 44px; margin-bottom: 6px; font-size: 14px; }
+.task.small + .task:not(.small) { margin-top: 14px; }
+.tick { flex: none; padding: 13px 14px; cursor: pointer; line-height: 0; }
+.task.small .tick { padding: 11px 12px; }
+.tick input { appearance: none; min-height: 0; width: 28px; height: 28px; margin: 0; padding: 0; border: 2px solid var(--soft); border-radius: 7px; background: #fff center / 70% no-repeat; cursor: pointer; }
+.task.small .tick input { width: 22px; height: 22px; border-radius: 6px; }
+.tick input:checked { border-color: var(--green); background-color: var(--green); background-image: url(check.svg); }
+.open { flex: 1; min-width: 0; min-height: 0; align-self: stretch; padding: 9px 0; border: 0; border-radius: 0; background: none; text-align: start; }
+.open:hover { background: none; }
+.open span { display: block; overflow-wrap: anywhere; }
+.title { font-weight: 500; }
+.sub { color: var(--soft); font-size: 14px; }
+.small .sub { font-size: 12.5px; }
+.wait, .problem { color: var(--orange); font-size: 14px; }
+.when { flex: none; padding: 0 14px; color: var(--soft); font-size: 15px; text-align: end; }
+.small .when { font-size: 13px; }
+.done .title { text-decoration: line-through; color: var(--soft); font-weight: 400; }
+.empty { color: var(--soft); margin: 0; }
+
+dialog { width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); border: 0; border-radius: 16px; padding: 20px; color: inherit; }
+dialog::backdrop { background: rgb(0 0 0 / .4); }
+#edit-form, #repeat-box { display: grid; gap: 14px; }
+#edit-form label { display: block; font-size: 14px; color: var(--soft); }
+#edit-form label input, #edit-form label select { color: var(--ink); font-size: 16px; margin-top: 4px; }
+#repeat-box { padding: 14px; border-radius: 12px; background: var(--card); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
+.pair > * { min-width: 0; }
+#edit-form .inline input { width: 76px; margin: 0 6px; }
+#edit-form .check { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: 16px; min-height: 44px; }
+#edit-form .check input { width: 20px; min-height: 20px; margin: 0; accent-color: var(--green); }
+#days { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+#days legend { font-size: 14px; color: var(--soft); margin-bottom: 4px; }
+#edit-form #days label { position: relative; width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid #c9ccd2; border-radius: 50%; background: #fff; color: var(--ink); cursor: pointer; }
+#edit-form #days input { position: absolute; inset: 0; opacity: 0; margin: 0; min-height: 0; height: 100%; cursor: pointer; }
+#edit-form #days label:has(:checked) { background: var(--green); border-color: var(--green); color: #fff; }
+#days label:has(:focus-visible) { outline: 2px solid var(--green); outline-offset: 2px; }
+.actions { display: flex; gap: 8px; }

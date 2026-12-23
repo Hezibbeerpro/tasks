@@ -1,0 +1,30 @@
+// Local preview: the real page and the real Code.gs over a sample in-memory sheet.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { load } from './fake.mjs';
+const root = path.resolve(import.meta.dirname, '..');
+const clock = { get now() { return new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Jerusalem' }).slice(0, 16); } };
+const back = load(clock), iso = d => new Date(Date.now() + d * 864e5).toISOString().slice(0, 10);
+back.seed([
+  { title: 'להשקות את העציצים', repeat: 'יום', date: iso(-30), time: '07:00', reminders: '07:00, 09:30', remind: 'כן' },
+  { title: 'מתיחות', repeat: 'יום', date: iso(-30) },
+  { title: 'לשתות מים', repeat: 'שעות', every: '3', date: iso(-30), time: '08:00', untilTime: '20:00' },
+  { title: 'להדפיס טופס', date: iso(0) }, { title: 'להחזיר ספר לספרייה', date: iso(-1) },
+  { title: 'לכתוב מייל', date: iso(0), time: '09:00' }, { title: 'לחדש ביטוח', date: iso(4), note: 'להשוות מחירים' },
+  { title: 'לנקות מסננים', repeat: 'חודש', date: iso(-20) }, { title: 'לקנות נורה', date: iso(-3), doneAt: iso(-1) + ' 10:00' },
+]);
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+http.createServer((req, res) => {
+  const url = req.url.split('?')[0];
+  if (req.method === 'POST') {
+    let body = ''; req.on('data', d => { body += d; });
+    req.on('end', () => setTimeout(() => res.end(back.ctx.doPost({ postData: { contents: body } }).text), 400));
+    return;
+  }
+  if (url === '/config.js') { res.setHeader('Content-Type', 'text/javascript'); return res.end("window.TASKS_API='/api'"); }
+  const file = path.join(root, url === '/' ? 'index.html' : url);
+  if (!types[path.extname(file)] || !file.startsWith(root) || !fs.existsSync(file)) { res.statusCode = 404; return res.end(); }
+  res.setHeader('Content-Type', types[path.extname(file)] + ';charset=utf-8');
+  res.end(fs.readFileSync(file));
+}).listen(4173, 'localhost', () => console.log('http://localhost:4173  code: TEST-TEST-TEST-TEST'));

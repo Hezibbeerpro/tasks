@@ -1,0 +1,22 @@
+# משימות
+
+עמוד משימות אישי. האתר סטטי (GitHub Pages), והמשימות נמצאות בגיליון Google פרטי.
+אין במאגר הזה משימות, קודי כניסה או מפתחות. לא להוסיף כאלה.
+
+- `index.html`, `app.js`, `style.css`: האתר.
+- `config.js`: כתובת הסקריפט של הגיליון.
+- `apps-script/Code.gs`: הסקריפט שבתוך הגיליון. קורא וכותב משימות, מחשב חזרות, מפעיל את שדה ה-AI.
+
+## הקמה
+
+1. בגיליון: תוספים (Extensions) > Apps Script. להדביק את `apps-script/Code.gs` במקום מה שיש שם ולשמור.
+2. לבחור את הפונקציה `setup`, ללחוץ Run ולאשר הרשאות. קוד הכניסה מופיע ביומן ההרצה, ואחר כך בתפריט "משימות" בגיליון.
+3. Deploy > New deployment > Web app. להריץ בתור: אני. גישה: כולם (Anyone). להעתיק את הכתובת ל-`config.js`.
+4. להעלות ל-GitHub, ואז Settings > Pages > Deploy from a branch > main.
+5. לשדה ה-AI: בגיליון, משימות > הגדרת מפתח AI (מפתח מ-Claude Console). המודל ניתן להחלפה במאפיין הסקריפט `AI_MODEL`.
+
+אחרי שינוי ב-`Code.gs`: להדביק מחדש, ואז Deploy > Manage deployments > עריכה > New version. הכתובת לא משתנה.
+
+## פיתוח
+
+`node --test dev/test.mjs` מריץ את הבדיקות. `node dev/serve.mjs` מריץ את האתר עם נתוני דוגמה.
