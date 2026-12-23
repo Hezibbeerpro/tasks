@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const CODE = 'tasks.code', CACHE = 'tasks.view', OUTBOX = 'tasks.outbox';
-let view = null, history = [], pending = 0, chain = Promise.resolve(), editing = null;
+let view = null, pending = 0, chain = Promise.resolve(), editing = null;
 
 /* ---------- talking to the sheet ---------- */
 
@@ -81,8 +81,8 @@ async function refresh() {
 
 function signOut(message) {
   localStorage.removeItem(CODE); localStorage.removeItem(CACHE); localStorage.removeItem(OUTBOX);
-  view = null; history = [];
-  $('lists').replaceChildren(); $('chat').replaceChildren(); $('chat').hidden = true;
+  view = null;
+  $('lists').replaceChildren();
   $('app').hidden = true; $('login').hidden = false;
   $('login-error').textContent = message || '';
 }
@@ -242,7 +242,7 @@ function remove(id) {
   send({ action: 'remove', id }).catch(e => failed(e, 'המשימה לא נמחקה', before));
 }
 
-/* ---------- adding and AI ---------- */
+/* ---------- adding ---------- */
 
 const text = $('text');
 const pick = $('pick');
@@ -295,42 +295,6 @@ $('bar').addEventListener('submit', async e => {
     say('המשימה לא נוספה: ' + err.message);
   }
 });
-
-function bubble(cls, message) {
-  $('chat').hidden = false;
-  const p = el('p', cls, message);
-  const close = $('chat').querySelector('.close') || el('button', 'close', 'סגירת השיחה');
-  close.type = 'button';
-  close.onclick = () => { $('chat').replaceChildren(); $('chat').hidden = true; history = []; };
-  $('chat').append(p, close);
-  return p;
-}
-
-$('ask').addEventListener('click', async () => {
-  const q = text.value.trim();
-  if (!q) return text.focus();
-  $('ask').disabled = true;
-  text.value = ''; grow();
-  scrollTo({ top: 0, behavior: 'smooth' });
-  bubble('me', q);
-  const answer = bubble('ai', 'חושב…');
-  try {
-    const r = await send({ action: 'ai', text: q, history });
-    answer.textContent = r.reply;
-    history = [...history, { role: 'user', content: q }, { role: 'assistant', content: r.reply }].slice(-6);
-    r.confirm.forEach(confirmRemove);
-  } catch (err) { answer.textContent = err.message; if (!text.value) { text.value = q; grow(); } }
-  $('ask').disabled = false;
-});
-
-function confirmRemove({ id, title }) {
-  const row = bubble('ai confirm', 'למחוק את "' + title + '"?');
-  const yes = el('button', 'danger', 'מחיקה'), no = el('button', '', 'השארה');
-  yes.type = no.type = 'button';
-  yes.onclick = () => { row.remove(); remove(id); };
-  no.onclick = () => row.remove();
-  row.append(yes, no);
-}
 
 /* ---------- editing ---------- */
 

@@ -37,7 +37,7 @@
     <progress id="progress" max="1" value="0" aria-labelledby="progress-text"></progress>
   </header>
   <form id="bar">
-    <textarea id="text" rows="1" aria-label="משימה חדשה או בקשה ל-AI" placeholder="משימה חדשה, או בקשה ל־AI"></textarea>
+    <textarea id="text" rows="1" aria-label="משימה חדשה" placeholder="משימה חדשה"></textarea>
     <div class="bar-row">
       <fieldset id="when" aria-label="מתי">
         <label><input type="radio" name="when" value="0" checked><span>היום</span></label>
@@ -46,11 +46,9 @@
         <input id="pick" type="date" aria-label="תאריך" tabindex="-1">
       </fieldset>
       <span class="grow"></span>
-      <button type="button" id="ask">AI</button>
       <button class="primary" id="add">הוספה</button>
     </div>
   </form>
-  <div id="chat" aria-live="polite" hidden></div>
   <p id="status" role="status" hidden></p>
   <div id="lists"></div>
 </main>
