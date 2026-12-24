@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { load } from './fake.mjs';
 
 const at = now => { const clock = { now }; return Object.assign(load(clock), { clock }); };
@@ -150,8 +149,61 @@ test('a date alone, and midnight itself', () => {
   assert.equal(a.post({ action: 'view' }).view.day, '2026-12-23');
 });
 
+test('each entry code reaches only its own sheet', () => {
+  const a = at('2026-12-23 10:00');
+  a.seed([{ title: 'owner task', id: 'mine' }]);
+  a.answers.push('Dana', '', 'NO'); a.ctx.addUser();
+  const dana = a.get('added()')[0], hers = body => a.post({ code: dana.code, ...body });
+  assert.deepEqual(Object.keys(a.files[dana.sheet].sheets).sort(), ['היום', 'הוראות לקלוד דואט', 'משימות'].sort());
+  assert.ok(a.shown.at(-1).includes(dana.code));
+  assert.deepEqual(hers({ action: 'view' }).view.today, []);
+  assert.deepEqual(titles(hers({ action: 'add', fields: { title: 'her task' } }).view.today), ['her task']);
+  const v = a.post({ action: 'view' }).view;
+  assert.deepEqual(titles(v.today), ['owner task']);
+  assert.equal(v.school, true);
+  assert.equal(hers({ action: 'view' }).view.school, false);
+  for (const action of ['done', 'update', 'remove']) assert.equal(hers({ action, id: 'mine', done: true, fields: { title: 'x' } }).error, 'failed');
+  assert.deepEqual(titles(a.post({ action: 'view' }).view.today), ['owner task']);
+  a.get('refreshToday')();
+  assert.equal(a.sheets['היום'].cells[1][1], 'owner task');
+  assert.equal(a.files[dana.sheet].sheets['היום'].cells[1][1], 'her task');
+  for (const code of ['', null, undefined, 'WRONG']) assert.equal(a.post({ code, action: 'view' }).error, 'code');
+});
+
+test('people: existing sheet, new code, removal', () => {
+  const a = at('2026-12-23 10:00');
+  a.answers.push('Dana', '', 'YES'); a.ctx.addUser();
+  const first = a.get('added()')[0];
+  a.post({ code: first.code, action: 'add', fields: { title: 'kept' } });
+  a.answers.push('Dana'); a.ctx.addUser();                          // name taken
+  a.answers.push('Noa', a.files[first.sheet].getUrl()); a.ctx.addUser(); // sheet taken
+  a.answers.push('Noa', 'not a link'); a.ctx.addUser();
+  a.answers.push('Noa', null); a.ctx.addUser();                     // closed the box
+  assert.equal(a.get('added()').length, 1);
+  a.answers.push('Dana', 'YES'); a.ctx.replaceCode();
+  assert.equal(a.post({ code: first.code, action: 'view' }).error, 'code');
+  assert.deepEqual(titles(a.post({ code: a.get('added()')[0].code, action: 'view' }).view.today), ['kept']);
+  a.answers.push('NO'); a.ctx.removeUser();
+  assert.equal(a.get('added()').length, 1);
+  const code = a.get('added()')[0].code;
+  a.answers.push('YES'); a.ctx.removeUser();
+  assert.equal(a.post({ code, action: 'view' }).error, 'code');
+  a.answers.push('Dana again', a.files[first.sheet].getUrl(), 'YES'); a.ctx.addUser(); // her tasks were kept
+  assert.deepEqual(titles(a.post({ code: a.get('added()')[0].code, action: 'view' }).view.today), ['kept']);
+  assert.equal(a.answers.length, 0);
+});
+
+test("one person's missing sheet does not stop the others", () => {
+  const a = at('2026-12-23 10:00');
+  for (const n of ['A', 'B']) { a.answers.push(n, '', 'NO'); a.ctx.addUser(); }
+  const [x, y] = a.get('added()');
+  a.post({ code: y.code, action: 'add', fields: { title: 'b task' } });
+  a.files[y.sheet].sheets['היום'].cells = []; delete a.files[x.sheet];
+  assert.throws(() => a.get('refreshToday')(), /A: /);
+  assert.equal(a.files[y.sheet].sheets['היום'].cells[1][1], 'b task');
+});
+
 test('the page was stamped after its last change (node dev/stamp.mjs)', async () => {
-  const { stamp, adiPage } = await import('./stamp.mjs'), { sw, version } = stamp();
-  assert.equal(fs.readFileSync(new URL('../adi/index.html', import.meta.url), 'utf8').replace(/\r/g, ''), adiPage());
+  const { sw, version } = (await import('./stamp.mjs')).stamp();
   assert.ok(sw.includes(`VERSION = '${version}'`));
 });

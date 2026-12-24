@@ -1,8 +1,6 @@
 'use strict';
 const $ = id => document.getElementById(id);
-// Two people's pages can be open on one device: each keeps its own code and tasks.
-const SPACE = window.TASKS_SPACE || 'tasks', ROOT = document.currentScript.src;
-const CODE = SPACE + '.code', CACHE = SPACE + '.view', OUTBOX = SPACE + '.outbox', CLOSED = SPACE + '.doneClosed';
+const CODE = 'tasks.code', CACHE = 'tasks.view', OUTBOX = 'tasks.outbox', CLOSED = 'tasks.doneClosed';
 let view = null, pending = 0, chain = Promise.resolve(), editing = null;
 
 /* ---------- talking to the sheet ---------- */
@@ -81,8 +79,9 @@ async function refresh() {
   catch (e) { if (localStorage.getItem(CODE)) say(e.message + (view ? '. מוצגת הרשימה האחרונה שנשמרה כאן' : '')); }
 }
 
+const forget = () => [CODE, CACHE, OUTBOX].forEach(k => localStorage.removeItem(k));
 function signOut(message) {
-  localStorage.removeItem(CODE); localStorage.removeItem(CACHE); localStorage.removeItem(OUTBOX);
+  forget();
   view = null;
   $('lists').replaceChildren();
   $('app').hidden = true; $('login').hidden = false;
@@ -213,6 +212,7 @@ function render() {
   const part = active?.classList.contains('star') ? '.star' : 'input';
   const done = view.done.filter(doneToday).length, all = done + view.today.length;
   $('date').textContent = noon(view.day).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('school').hidden = view.school === false;
   $('progress').max = all || 1; $('progress').value = done;
   $('progress-text').textContent = all ? done + ' מתוך ' + all + ' בוצעו' : '';
   const starred = i => view.stars && i.star, usual = i => !starred(i);
@@ -402,6 +402,14 @@ $('remove').addEventListener('click', () => {
 
 /* ---------- start ---------- */
 
+// Another person on this device. The reload also drops any answer still on its way to the last one.
+$('switch').addEventListener('click', () => {
+  const unsaved = pending || outbox().length;
+  if (!confirm(unsaved ? 'יש שינויים שאולי עוד לא נשמרו בגיליון. לצאת בכל זאת?' : 'לצאת? כדי לחזור צריך את קוד הכניסה.')) return;
+  forget(); location.reload();
+});
+addEventListener('storage', e => { if (e.key === CODE) location.reload(); });
+
 $('login-form').addEventListener('submit', e => {
   e.preventDefault();
   localStorage.setItem(CODE, $('code').value.trim());
@@ -421,4 +429,4 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { ri
 addEventListener('online', refresh);
 setInterval(() => { if (!document.hidden) { rise(); refresh(); } }, 5 * 60 * 1000);
 start();
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register(new URL('sw.js', ROOT));
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

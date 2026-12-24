@@ -1,7 +1,8 @@
 /**
- * Backend of the tasks page. Lives inside the Google Sheet (Extensions > Apps Script).
- * No task or code is stored in this file: the tasks are in the sheet, and the entry
- * code is in the script's private properties.
+ * Backend of the tasks page. Lives inside the owner's Google Sheet (Extensions > Apps Script).
+ * One script serves everyone: the entry code says whose sheet a request reads and writes.
+ * No task or code is stored in this file: tasks are in each person's sheet, and the entry
+ * codes are in the script's private properties.
  */
 const TZ = 'Asia/Jerusalem';
 const DAY_STARTS_AT = 2;        // the day turns over at 02:00
@@ -246,9 +247,23 @@ const newId = () => Utilities.getUuid().slice(0, 8);
 // A leading apostrophe keeps text that looks like a formula as text.
 const safe = v => /^[=+]/.test(v) ? "'" + v : v;
 
+/** The owner (this very sheet) first, then everyone added from the menu. */
+function users() {
+  return [{ name: OWNER, sheet: '', code: props().getProperty('CODE'), school: true }].concat(added());
+}
+const OWNER = 'הגיליון הזה';
+const added = () => JSON.parse(props().getProperty('USERS') || '[]');
+const saveAdded = list => props().setProperty('USERS', JSON.stringify(list));
+const userOf = code => users().find(u => u.code && normalCode(u.code) === normalCode(code));
+
+// Whose sheet this run works on. Every request is a run of its own, and picks it first.
+let openBook = null;
+const book = () => openBook || SpreadsheetApp.getActive();
+const use = user => { openBook = user.sheet ? SpreadsheetApp.openById(user.sheet) : null; };
+
 /** Reads the tasks, and completes what a person or an assistant left out (id, date). */
 function load() {
-  const sheet = SpreadsheetApp.getActive().getSheetByName(TASKS);
+  const sheet = book().getSheetByName(TASKS);
   if (!sheet) throw new Error('הגיליון עוד לא הוכן. יש להריץ setup');
   const values = sheet.getDataRange().getDisplayValues(), head = values[0].map(h => h.trim()), col = {};
   Object.keys(COLS).forEach(k => {
@@ -256,7 +271,7 @@ function load() {
     if (col[k] < 0 && k === 'star') { // a sheet from before stars: complete it once
       col[k] = head.push(COLS[k]) - 1;
       sheet.getRange(1, col[k] + 1).setValue(COLS[k]);
-      writeGuide(SpreadsheetApp.getActive());
+      writeGuide(book());
     }
     if (col[k] < 0) throw new Error('חסרה בגיליון העמודה "' + COLS[k] + '"');
   });
@@ -339,7 +354,7 @@ function removeTask(db, id) {
 
 /** The tab Claude Duet reads: today's tasks, already worked out. */
 function writeToday(view) {
-  const book = SpreadsheetApp.getActive(), sheet = book.getSheetByName(TODAY) || book.insertSheet(TODAY);
+  const sheet = book().getSheetByName(TODAY) || book().insertSheet(TODAY);
   const lines = [['מצב', 'משימה', 'הערה', 'שעות תזכורת', 'חזרה', 'מזהה', 'יום', 'עודכן ב']], at = stampNow();
   const push = (state, i) => lines.push([state, safe(i.title), safe(i.note), i.reminderHours.join(', '), i.repeat, i.id, view.day, at]);
   view.today.forEach(i => push('פתוחה', i));
@@ -350,7 +365,13 @@ function writeToday(view) {
 
 /** Runs every 10 minutes, so the tab follows the clock and direct edits of the sheet. */
 function refreshToday() {
-  locked(() => { const db = load(); writeToday(buildView(db.rows, db.now)); });
+  const failed = [];
+  users().forEach(u => { // one person's broken sheet must not stop the others
+    try { locked(() => { use(u); const db = load(); writeToday(buildView(db.rows, db.now)); }); }
+    catch (err) { failed.push(u.name + ': ' + err.message); }
+  });
+  use(users()[0]);
+  if (failed.length) throw new Error(failed.join(' | '));
 }
 
 function locked(fn) {
@@ -368,9 +389,9 @@ function doGet() {
 function doPost(e) {
   let out;
   try {
-    const req = JSON.parse(e.postData.contents), code = props().getProperty('CODE');
-    if (!code || normalCode(req.code) !== normalCode(code)) out = { error: 'code' };
-    else out = handle(req);
+    const req = JSON.parse(e.postData.contents), user = userOf(req.code);
+    if (!user) out = { error: 'code' };
+    else { use(user); out = handle(req); out.view.school = !!user.school; }
   } catch (err) {
     out = { error: 'failed', message: err.message };
   }
@@ -396,13 +417,24 @@ function handle(req) {
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('משימות')
-    .addItem('הצגת קוד הכניסה', 'showCode').addItem('החלפת קוד הכניסה', 'replaceCode')
+    .addItem('הצגת קודי הכניסה', 'showCode').addItem('החלפת קוד כניסה', 'replaceCode').addSeparator()
+    .addItem('הוספת משתמש', 'addUser').addItem('הסרת משתמש', 'removeUser').addSeparator()
     .addItem('הכנת הגיליון', 'setup').addToUi();
 }
 
 /** Safe to run again: never touches existing tasks. */
 function setup() {
-  const book = SpreadsheetApp.getActive(), names = Object.keys(COLS).map(k => COLS[k]);
+  prepare(SpreadsheetApp.getActive());
+  if (!props().getProperty('CODE')) props().setProperty('CODE', newCode());
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'refreshToday').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('refreshToday').timeBased().everyMinutes(10).create();
+  refreshToday();
+  console.log('קוד הכניסה: ' + props().getProperty('CODE'));
+}
+
+/** Tabs, columns and formats of one person's sheet. */
+function prepare(book) {
+  const names = Object.keys(COLS).map(k => COLS[k]);
   book.setSpreadsheetTimeZone(TZ);
   let sheet = book.getSheetByName(TASKS);
   if (!sheet) sheet = book.insertSheet(TASKS, 0);
@@ -419,11 +451,6 @@ function setup() {
   const pick = (k, list) => column(k).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(list, true).setAllowInvalid(true).build());
   pick('repeat', REPEATS); pick('monthlyBy', MONTHLY); pick('size', ['קטנה', 'גדולה']); pick('remind', ['כן']); pick('star', ['כן']);
   writeGuide(book);
-  if (!props().getProperty('CODE')) props().setProperty('CODE', newCode());
-  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'refreshToday').forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('refreshToday').timeBased().everyMinutes(10).create();
-  refreshToday();
-  console.log('קוד הכניסה: ' + props().getProperty('CODE'));
 }
 
 function newCode() {
@@ -431,8 +458,66 @@ function newCode() {
   const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   return bytes.slice(0, 16).map(b => letters[(b + 256) % 32]).join('').replace(/(.{4})(?=.)/g, '$1-');
 }
-function showCode() { SpreadsheetApp.getUi().alert('קוד הכניסה לאתר', props().getProperty('CODE') || 'יש להריץ קודם "הכנת הגיליון"', SpreadsheetApp.getUi().ButtonSet.OK); }
-function replaceCode() { props().setProperty('CODE', newCode()); showCode(); }
+
+/* ---------- people, from the menu of the owner's sheet ---------- */
+
+function say(title, text) { const ui = SpreadsheetApp.getUi(); ui.alert(title, text, ui.ButtonSet.OK); }
+/** The typed text, or null when the person closed the box. */
+function ask(title, text) {
+  const ui = SpreadsheetApp.getUi(), r = ui.prompt(title, text, ui.ButtonSet.OK_CANCEL);
+  return r.getSelectedButton() === ui.Button.OK ? r.getResponseText().trim() : null;
+}
+function showCode() {
+  say('קודי הכניסה לאתר', users().map(u => u.name + ': ' + (u.code || 'יש להריץ קודם "הכנת הגיליון"')).join('\n'));
+}
+
+function addUser() {
+  const name = ask('הוספת משתמש', 'שם:');
+  if (!name) return;
+  if (users().some(u => u.name === name)) return say('הוספת משתמש', 'כבר יש משתמש בשם ' + name);
+  const link = ask('הוספת משתמש', 'קישור לגיליון משימות קיים. לגיליון חדש, להשאיר ריק:');
+  if (link === null) return;
+  const id = (link.match(/[-\w]{25,}/) || [''])[0];
+  if (link && !id) return say('הוספת משתמש', 'זה לא קישור לגיליון');
+  if (id && (id === SpreadsheetApp.getActive().getId() || added().some(u => u.sheet === id))) return say('הוספת משתמש', 'הגיליון הזה כבר שייך למשתמש אחר');
+  const school = confirmed('הוספת משתמש', 'להציג בעמוד של ' + name + ' את הקישור למערכת השעות?');
+  const file = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.create('משימות – ' + name);
+  const blank = id ? [] : file.getSheets();
+  prepare(file);
+  blank.forEach(s => file.deleteSheet(s)); // the empty tab a new file starts with
+  const user = { name: name, sheet: file.getId(), code: newCode(), school: school };
+  locked(() => { saveAdded(added().concat(user)); use(user); const db = load(); writeToday(buildView(db.rows, db.now)); });
+  say('המשתמש נוסף', name + '\nקוד הכניסה: ' + user.code + '\nהגיליון: ' + file.getUrl());
+}
+
+/** Asks which person; the owner is an answer only where that makes sense. */
+function pickUser(title, list) {
+  if (!list.length) { say(title, 'אין משתמשים נוספים'); return null; }
+  const name = list.length === 1 ? list[0].name : ask(title, 'של מי? לכתוב שם:\n' + list.map(u => u.name).join('\n'));
+  if (name === null) return null;
+  const user = list.find(u => u.name === name);
+  if (!user) say(title, 'אין משתמש בשם ' + name);
+  return user || null;
+}
+function confirmed(title, text) {
+  const ui = SpreadsheetApp.getUi();
+  return ui.alert(title, text, ui.ButtonSet.YES_NO) === ui.Button.YES;
+}
+
+function replaceCode() {
+  const user = pickUser('החלפת קוד כניסה', users());
+  if (!user || !confirmed('החלפת קוד כניסה', 'הקוד הנוכחי של ' + user.name + ' יפסיק לעבוד בכל המכשירים. להחליף?')) return;
+  if (!user.sheet) props().setProperty('CODE', newCode());
+  else locked(() => saveAdded(added().map(u => u.sheet === user.sheet ? Object.assign(u, { code: newCode() }) : u)));
+  showCode();
+}
+
+/** The person can no longer enter. Their sheet and tasks stay in Drive. */
+function removeUser() {
+  const user = pickUser('הסרת משתמש', added());
+  if (!user || !confirmed('הסרת משתמש', 'להסיר את ' + user.name + '? הכניסה לאתר תיחסם. הגיליון והמשימות יישארו ב-Drive.')) return;
+  locked(() => saveAdded(added().filter(u => u.sheet !== user.sheet)));
+}
 const GUIDE_LINES = [
   'הוראות לקלוד דואט: משימות ותזכורות',
   '',
