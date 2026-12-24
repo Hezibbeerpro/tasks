@@ -15,15 +15,18 @@ back.seed([
   { title: 'לנקות מסננים', repeat: 'חודש', date: iso(-20) }, { title: 'לקנות נורה', date: iso(-3), doneAt: iso(-1) + ' 10:00' },
 ]);
 const types = { '.woff2': 'font/woff2', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+const adi = load(clock);
+adi.seed([{ title: 'לדוגמה בעמוד השני', date: iso(0) }]);
 http.createServer((req, res) => {
   const url = req.url.split('?')[0];
   if (req.method === 'POST') {
     let body = ''; req.on('data', d => { body += d; });
-    req.on('end', () => setTimeout(() => res.end(back.ctx.doPost({ postData: { contents: body } }).text), 1500));
+    req.on('end', () => setTimeout(() => res.end((url === '/api-adi' ? adi : back).ctx.doPost({ postData: { contents: body } }).text), 1500));
     return;
   }
   if (url === '/config.js' && !process.env.REAL) { res.setHeader('Content-Type', 'text/javascript'); return res.end("window.TASKS_API='/api'"); }
-  const file = path.join(root, url === '/' ? 'index.html' : url);
+  if (url === '/adi/config.js' && !process.env.REAL) { res.setHeader('Content-Type', 'text/javascript'); return res.end("window.TASKS_API='/api-adi';window.TASKS_SPACE='tasks-adi'"); }
+  const file = path.join(root, url.endsWith('/') ? url + 'index.html' : url);
   if (!types[path.extname(file)] || !file.startsWith(root) || !fs.existsSync(file)) { res.statusCode = 404; return res.end(); }
   res.setHeader('Content-Type', types[path.extname(file)] + ';charset=utf-8');
   res.end(fs.readFileSync(file));

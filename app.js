@@ -1,6 +1,8 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const CODE = 'tasks.code', CACHE = 'tasks.view', OUTBOX = 'tasks.outbox';
+// Two people's pages can be open on one device: each keeps its own code and tasks.
+const SPACE = window.TASKS_SPACE || 'tasks', ROOT = document.currentScript.src;
+const CODE = SPACE + '.code', CACHE = SPACE + '.view', OUTBOX = SPACE + '.outbox', CLOSED = SPACE + '.doneClosed';
 let view = null, pending = 0, chain = Promise.resolve(), editing = null;
 
 /* ---------- talking to the sheet ---------- */
@@ -193,8 +195,8 @@ function section(name, items, group) {
   if (group !== 'done') return [el('h2', '', name), ul];
   const box = el('details'), sum = el('summary', '', name + ' ');
   sum.append(el('span', 'count', String(items.length)));
-  box.open = localStorage.getItem('tasks.doneClosed') !== '1';
-  box.addEventListener('toggle', () => localStorage.setItem('tasks.doneClosed', box.open ? '' : '1'));
+  box.open = localStorage.getItem(CLOSED) !== '1';
+  box.addEventListener('toggle', () => localStorage.setItem(CLOSED, box.open ? '' : '1'));
   box.append(sum, ul);
   return [box];
 }
@@ -419,4 +421,4 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { ri
 addEventListener('online', refresh);
 setInterval(() => { if (!document.hidden) { rise(); refresh(); } }, 5 * 60 * 1000);
 start();
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register(new URL('sw.js', ROOT));

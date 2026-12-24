@@ -1,7 +1,8 @@
 // Keeps the page itself on the device, so it opens at once and without a network.
 // Tasks never pass through here. VERSION is written by dev/stamp.mjs.
-const VERSION = 'ad78ed26bd54';
+const VERSION = '7879f50de81f';
 const FILES = ['./', 'config.js', 'app.js', 'style.css', 'check.svg', 'icon.svg', 'manifest.webmanifest',
+  'adi/', 'adi/config.js', 'adi/manifest.webmanifest',
   'fonts/rubik-hebrew.woff2', 'fonts/rubik-latin.woff2'];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION)
   .then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));

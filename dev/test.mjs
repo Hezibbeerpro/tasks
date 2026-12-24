@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { load } from './fake.mjs';
 
 const at = now => { const clock = { now }; return Object.assign(load(clock), { clock }); };
@@ -150,6 +151,7 @@ test('a date alone, and midnight itself', () => {
 });
 
 test('the page was stamped after its last change (node dev/stamp.mjs)', async () => {
-  const { sw, version } = (await import('./stamp.mjs')).stamp();
+  const { stamp, adiPage } = await import('./stamp.mjs'), { sw, version } = stamp();
+  assert.equal(fs.readFileSync(new URL('../adi/index.html', import.meta.url), 'utf8').replace(/\r/g, ''), adiPage());
   assert.ok(sw.includes(`VERSION = '${version}'`));
 });
