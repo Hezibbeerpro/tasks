@@ -1,0 +1,5 @@
+# Google Drive shortcuts: hold the sheet id and an email address
+*.gsheet
+*.gdoc
+*.gscript
+desktop.ini
