@@ -54,6 +54,21 @@
   </form>
   <p id="status" role="status" hidden></p>
   <div id="lists"></div>
+  <details id="together" hidden>
+    <summary>ביחד <span id="together-count" class="count"></span></summary>
+    <p id="together-error" class="error"></p>
+    <ul id="together-list"></ul>
+    <form id="share-form">
+      <input id="share-text" maxlength="500" aria-label="משימה זוגית חדשה" placeholder="משימה זוגית חדשה" autocomplete="off" enterkeyhint="done">
+      <select id="share-who" aria-label="מי מבצע"></select>
+      <button class="primary">הוספה</button>
+    </form>
+    <details id="together-done" hidden>
+      <summary>בוצע <span id="together-done-count" class="count"></span></summary>
+      <ul id="together-done-list"></ul>
+    </details>
+  </details>
+  <div id="rest"></div>
   <button type="button" id="switch">החלפת משתמש</button>
 </main>
 
@@ -61,6 +76,7 @@
   <form id="edit-form">
     <label>משימה<input name="title" required maxlength="500"></label>
     <label>הערה<input name="note" maxlength="500"></label>
+    <label id="who-box" hidden>מי מבצע<select name="who"></select></label>
     <div class="pair">
       <label><span id="date-label">תאריך</span><input name="date" type="date" required></label>
       <label>שעה<input name="time" type="time"></label>

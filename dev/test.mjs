@@ -203,6 +203,99 @@ test("one person's missing sheet does not stop the others", () => {
   assert.equal(a.files[y.sheet].sheets['היום'].cells[1][1], 'b task');
 });
 
+function couple() {
+  const a = at('2026-12-23 10:00');
+  a.answers.push('Dana', '', 'NO'); a.ctx.addUser();
+  a.answers.push('Noam', 'Dana'); a.ctx.setupTogether();
+  const code = a.get('added()')[0].code, me = b => a.post(b), her = b => a.post({ code, ...b });
+  const add = (from, title, who, more) => { const r = from({ action: 'add', shared: true, fields: { title, who, ...more } }); return all(r.view).find(i => i.title === title); };
+  return { a, code, me, her, add, shared: () => a.files[JSON.parse(a.store.TOGETHER).sheet].sheets };
+}
+const all = v => [...v.today, ...v.later, ...v.done];
+const get = (r, id) => all(r.view).find(i => i.id === id);
+
+test('together: one task, in both boxes, mine only for who does it', () => {
+  const { a, me, her, add, shared } = couple();
+  assert.deepEqual(Object.keys(shared()).sort(), ['הוראות לקלוד דואט', 'משימות'].sort());
+  me({ action: 'add', fields: { title: 'private' } });
+  const x = add(me, 'x', 'Dana'), y = add(me, 'y', ''), z = add(her, 'z', 'שנינו');
+  assert.match(x.id, /^s-/);
+  const mine = r => all(r.view).filter(i => !i.shared || i.mine).map(i => i.title).sort().join();
+  assert.equal(mine(me({ action: 'view' })), 'private,z'); assert.equal(mine(her({ action: 'view' })), 'x,z');
+  assert.ok(!titles(all(her({ action: 'view' }).view)).includes('private'));
+  assert.equal(get(her({ action: 'view' }), x.id).fresh, true); assert.equal(get(me({ action: 'view' }), z.id).fresh, true);
+  assert.equal(get(me({ action: 'seen', id: z.id }), z.id).fresh, false); assert.equal(get(her({ action: 'view' }), x.id).fresh, true);
+  // whoever ticks it closes it for both, and is written down
+  const seen = get(me({ action: 'done', id: x.id, done: true }), x.id);
+  assert.equal(seen.by, 'Noam'); assert.ok(titles(her({ action: 'view' }).view.done).includes('x'));
+  assert.equal(get(her({ action: 'done', id: x.id, done: false }), x.id).by, '');
+  assert.equal(get(her({ action: 'take', id: y.id }), y.id).mine, true);
+  assert.match(me({ action: 'take', id: y.id }).message, /Dana/);
+  assert.match(me({ action: 'update', id: y.id, fields: { who: 'Someone' } }).message, /מבצע/);
+  const back = her({ action: 'update', id: y.id, fields: { who: 'Noam', title: 'y2' } });
+  assert.equal(get(back, y.id).mine, false); assert.equal(get(me({ action: 'view' }), y.id).fresh, true);
+  assert.equal(get(me({ action: 'update', id: z.id, fields: { star: 'כן' } }), z.id).star, true);
+  assert.equal(get(her({ action: 'view' }), z.id).star, false);
+  assert.equal(get(her({ action: 'update', id: z.id, fields: { star: 'כן' } }), z.id).star, true);
+  assert.equal(get(me({ action: 'update', id: z.id, fields: { star: '' } }), z.id).star, false);
+  assert.equal(get(her({ action: 'view' }), z.id).star, true);
+  me({ action: 'remove', id: z.id });
+  assert.equal(get(her({ action: 'view' }), z.id), undefined);
+});
+
+test('together: today tabs, guides, repeats, unknown names', () => {
+  const { a, me, her, add, shared } = couple();
+  add(me, 'hers', 'Dana', { repeat: 'יום', remind: 'כן' }); add(me, 'free', '');
+  a.ctx.refreshToday();
+  const rows = s => s['היום'].cells.slice(1).map(l => l[1]);
+  const dana = a.files[a.get('added()')[0].sheet].sheets;
+  assert.deepEqual(rows(dana), ['hers']); assert.deepEqual(rows(a.sheets), []);
+  for (const s of [a.sheets, dana]) assert.ok(s['הוראות לקלוד דואט'].cells.some(l => l[0].includes('docs.google.com')));
+  const id = all(her({ action: 'view' }).view).find(i => i.title === 'hers').id;
+  her({ action: 'done', id, done: true, occ: '2026-12-23' });
+  a.clock.now = '2026-12-24 08:00';
+  assert.ok(titles(her({ action: 'view' }).view.today).includes('hers'));
+  const cells = shared()['משימות'].cells, who = cells[0].indexOf('מבצע');
+  cells[2][who] = 'Dan';
+  const bad = all(me({ action: 'view' }).view).find(i => i.title === 'free');
+  assert.match(bad.problem, /מבצע/); assert.equal(bad.who, '');
+  assert.equal(all(me({ action: 'view' }).view).filter(i => i.problem).length, 1);
+});
+
+test('together: a third person sees nothing, renaming keeps tasks, a lost sheet hurts nobody', () => {
+  const { a, me, her, add } = couple();
+  add(me, 'x', 'Dana'); add(me, 'b', 'שנינו');
+  a.answers.push('Third', '', 'NO'); a.ctx.addUser();
+  const code = a.get('added()')[1].code, third = b => a.post({ code, ...b });
+  const v = third({ action: 'view' }).view;
+  assert.equal(v.together, undefined); assert.equal(all(v).length, 0);
+  assert.equal(third({ action: 'add', shared: true, fields: { title: 'q' } }).error, 'failed');
+  assert.equal(third({ action: 'remove', id: all(me({ action: 'view' }).view)[0].id }).error, 'failed');
+  const sheet = JSON.parse(a.store.TOGETHER).sheet;
+  a.answers.push('N', 'D'); a.ctx.setupTogether();
+  assert.equal(JSON.parse(a.store.TOGETHER).sheet, sheet);
+  assert.deepEqual(her({ action: 'view' }).view.today.map(i => i.who), ['D', 'שנינו']);
+  assert.ok(her({ action: 'view' }).view.today.every(i => i.mine));
+  a.answers.push('Same', 'Same'); a.ctx.setupTogether();
+  assert.equal(me({ action: 'view' }).view.together.me, 'N');
+  me({ action: 'add', fields: { title: 'private' } });
+  delete a.files[sheet];
+  const left = me({ action: 'view' }).view;
+  assert.deepEqual(titles(left.today), ['private']); assert.match(left.together.error, /לא נפתח/);
+  assert.equal(me({ action: 'add', shared: true, fields: { title: 'q' } }).error, 'failed');
+  assert.throws(() => a.ctx.refreshToday(), /לא נפתח/);
+  assert.equal(a.sheets['היום'].cells[1][1], 'private');
+});
+
+test('together: rows copied between sheets get ids of their own', () => {
+  const { a, me, add, shared } = couple();
+  me({ action: 'add', fields: { title: 'mine' } }); add(me, 'ours', 'Noam');
+  const ours = shared()['משימות'].cells, own = a.sheets['משימות'].cells;
+  ours.push([...own[1], '', '', '']); own.push(ours[1].slice(0, 18));
+  const ids = all(me({ action: 'view' }).view).map(i => i.id);
+  assert.equal(ids.length, 4); assert.equal(new Set(ids).size, 4); assert.equal(ids.filter(i => i.startsWith('s-')).length, 2);
+});
+
 test('the page was stamped after its last change (node dev/stamp.mjs)', async () => {
   const { sw, version } = (await import('./stamp.mjs')).stamp();
   assert.ok(sw.includes(`VERSION = '${version}'`));

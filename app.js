@@ -1,6 +1,6 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const CODE = 'tasks.code', CACHE = 'tasks.view', OUTBOX = 'tasks.outbox', CLOSED = 'tasks.doneClosed';
+const CODE = 'tasks.code', CACHE = 'tasks.view', OUTBOX = 'tasks.outbox', CLOSED = 'tasks.doneClosed', TOGETHER = 'tasks.togetherOpen';
 let view = null, pending = 0, chain = Promise.resolve(), editing = null;
 
 /* ---------- talking to the sheet ---------- */
@@ -83,7 +83,7 @@ const forget = () => [CODE, CACHE, OUTBOX].forEach(k => localStorage.removeItem(
 function signOut(message) {
   forget();
   view = null;
-  $('lists').replaceChildren();
+  $('lists').replaceChildren(); $('rest').replaceChildren(); $('together').hidden = true;
   $('app').hidden = true; $('login').hidden = false;
   $('login-error').textContent = message || '';
 }
@@ -101,7 +101,7 @@ const today = () => local(new Date(Date.now() - 2 * 36e5)); // the day turns ove
 function roll(v) {
   const day = today();
   if (!v || v.day >= day) return v;
-  const again = v.done.filter(i => i.repeat === 'כל יום').map(i => ({ ...i, doneAt: '' }));
+  const again = v.done.filter(i => i.repeat === 'כל יום').map(i => ({ ...i, doneAt: '', by: '' }));
   const due = v.later.filter(i => i.date <= day);
   const all = [...v.today.filter(i => !i.repeat || i.repeat === 'כל יום'), ...again, ...due].map(i => i.repeat
     ? { ...i, date: day, occ: day }
@@ -146,6 +146,10 @@ function dayText(iso) {
     : d.getFullYear() === noon(view.day).getFullYear() ? text : text + '.' + d.getFullYear();
 }
 
+/* A task of the two belongs in the box, and also in the list of whoever does it. */
+const own = i => !i.shared || i.mine;
+const owns = who => !!who && (who === view.together.me || who === view.together.both);
+
 /** "כל יום בשעה 23:00"; an every-few-hours task has no single hour to name. */
 function repeatLine(i) {
   if (!i.repeat || !i.time || i.fields?.repeat === 'שעות') return i.repeat;
@@ -162,27 +166,38 @@ function laterToday(i) {
   return minutes(...i.time.split(':').map(Number)) > minutes(now.getHours(), now.getMinutes()) + 60;
 }
 
-function card(item, group) {
+function card(item, group, boxed) {
   const done = group === 'done';
-  const li = el('li', 'task' + (item.small ? ' small' : '') + (done ? ' done' : '') + (item.saving ? ' saving' : ''));
-  li.dataset.id = item.id;
+  const li = el('li', 'task' + (item.small || boxed ? ' small' : '') + (done ? ' done' : '') + (item.saving ? ' saving' : ''));
+  li.dataset.id = (boxed ? 'box-' : '') + item.id;
   const tick = el('label', 'tick'), box = el('input');
   box.type = 'checkbox'; box.checked = done; box.disabled = !!item.saving;
   box.setAttribute('aria-label', item.title);
   box.addEventListener('change', () => toggle(item, box.checked));
   tick.append(box);
   const open = el('button', 'open'); open.type = 'button';
-  open.append(el('span', 'title', item.title));
-  const sub = [item.note, repeatLine(item)].filter(Boolean).join(' · ');
+  const title = el('span', 'title', item.title);
+  if (item.shared && !boxed) title.append(' ', el('span', 'tag', item.who === view.together?.both ? 'ביחד, שנינו' : 'ביחד'));
+  if (item.fresh && item.mine && !done) title.append(' ', el('span', 'tag new', 'חדש'));
+  open.append(title);
+  const who = boxed && (done && item.by ? 'סומן על ידי ' + item.by : item.who || (done ? '' : 'עוד לא נקבע מי'));
+  const sub = [who, item.note, repeatLine(item)].filter(Boolean).join(' · ');
   if (sub) open.append(el('span', 'sub', sub));
   if (item.waiting && !done) open.append(el('span', 'wait', 'מחכה מ־' + item.waiting));
   if (item.problem) open.append(el('span', 'problem', item.problem));
-  open.addEventListener('click', () => { if (!item.saving) edit(item); });
+  open.addEventListener('click', () => { if (!item.saving) { edit(item); seen(item); } });
   li.append(tick, open);
   if (group !== 'done' && (item.date > view.day || laterToday(item))) group = 'later'; // also when pinned to the top
   const when = done ? '' : [group === 'later' && dayText(item.date), !(group === 'later' && repeatLine(item) !== item.repeat) && item.time].filter(Boolean).join(' ');
   if (when) li.append(el('span', 'when', when));
-  if (view.stars && !done) li.append(starButton(item)); // an older script cannot keep stars
+  if (boxed && !item.who && !done) {
+    const b = el('button', 'take', 'אני על זה');
+    b.type = 'button'; b.disabled = !!item.saving;
+    b.setAttribute('aria-label', 'אני על זה: ' + item.title);
+    b.addEventListener('click', () => takeOn(item));
+    li.append(b);
+  }
+  if (view.stars && !done && !boxed) li.append(starButton(item)); // an older script cannot keep stars
   return li;
 }
 
@@ -200,6 +215,27 @@ function section(name, items, group) {
   return [box];
 }
 
+/** The box of the two. It stays in the page between redraws, so a half-written task is not lost. */
+function together() {
+  const t = view.together, box = $('together');
+  box.hidden = !t;
+  if (!t) return;
+  const of = g => view[g].filter(i => i.shared), open = [...of('today'), ...of('later')], done = of('done');
+  const free = open.filter(i => !i.who).length;
+  $('together-count').textContent = t.error ? '· לא זמין כרגע' : !open.length ? '· אין משימות פתוחות'
+    : '· ' + (open.length === 1 ? 'אחת פתוחה' : open.length + ' פתוחות') + (free ? ', ' + (free === 1 ? 'אחת' : free) + ' בלי מבצע' : '');
+  $('share-form').hidden = !!t.error;
+  $('together-error').textContent = t.error || '';
+  $('together-list').replaceChildren(...open.map(i => card(i, i.date > view.day ? 'later' : 'today', true)));
+  $('together-done').hidden = !done.length;
+  $('together-done-count').textContent = String(done.length);
+  $('together-done-list').replaceChildren(...done.map(i => card(i, 'done', true)));
+  for (const s of [$('share-who'), f.who]) {
+    if ([...s.options].slice(1).map(o => o.value).join() === [t.me, t.other, t.both].join()) continue;
+    s.replaceChildren(...['', t.me, t.other, t.both].map(n => new Option(n || 'עוד לא נקבע', n)));
+  }
+}
+
 const doneToday = i => {
   if (!i.doneAt) return false;
   const d = new Date(i.doneAt.replace(' ', 'T'));
@@ -207,23 +243,25 @@ const doneToday = i => {
 };
 
 function render() {
-  const before = new Map([...document.querySelectorAll('.task')].map(n => [n.dataset.id, n.getBoundingClientRect().top]));
+  const before = new Map([...document.querySelectorAll('.task')].filter(n => n.offsetHeight).map(n => [n.dataset.id, n.getBoundingClientRect().top]));
   const active = document.activeElement, focus = active?.closest?.('.task')?.dataset.id;
-  const part = active?.classList.contains('star') ? '.star' : 'input';
-  const done = view.done.filter(doneToday).length, all = done + view.today.length;
+  const part = active?.classList.contains('star') ? '.star' : active?.classList.contains('open') ? '.open' : 'input';
+  const mine = { today: view.today.filter(own), later: view.later.filter(own), done: view.done.filter(own) };
+  const done = mine.done.filter(doneToday).length, all = done + mine.today.length;
   $('date').textContent = noon(view.day).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
   $('school').hidden = view.school === false;
   $('progress').max = all || 1; $('progress').value = done;
   $('progress-text').textContent = all ? done + ' מתוך ' + all + ' בוצעו' : '';
   const starred = i => view.stars && i.star, usual = i => !starred(i);
-  const now = view.today.filter(i => !laterToday(i));
-  const tonight = view.today.filter(laterToday).sort((a, b) => minutes(...a.time.split(':').map(Number)) - minutes(...b.time.split(':').map(Number)));
-  const later = [...tonight, ...view.later];
+  const now = mine.today.filter(i => !laterToday(i));
+  const tonight = mine.today.filter(laterToday).sort((a, b) => minutes(...a.time.split(':').map(Number)) - minutes(...b.time.split(':').map(Number)));
+  const later = [...tonight, ...mine.later];
   const top = [...[...now, ...later].filter(starred), ...now.filter(usual)];
   const none = tonight.length ? 'אין משימות כרגע' : done ? 'הכול בוצע להיום' : 'אין משימות להיום';
   $('lists').replaceChildren(
-    ...(top.length ? section('', top, 'today') : [el('p', 'empty', none)]),
-    ...section('בהמשך', later.filter(usual), 'later'), ...section('בוצע', view.done, 'done'));
+    ...(top.length ? section('', top, 'today') : [el('p', 'empty', none)]));
+  together();
+  $('rest').replaceChildren(...section('בהמשך', later.filter(usual), 'later'), ...section('בוצע', mine.done, 'done'));
   if (focus) document.querySelector('.task[data-id="' + CSS.escape(focus) + '"] ' + part)?.focus({ preventScroll: true });
   if (!before.size || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   document.querySelectorAll('.task').forEach(n => { // each card glides from where it was
@@ -241,11 +279,29 @@ function toggle(item, done) {
   // The page answers at once; the sheet follows, and its reply sets the exact place.
   take(item.id);
   const now = new Date(), moved = { ...item, doneAt: done ? local(now) + ' ' + now.toTimeString().slice(0, 5) : '' };
+  if (item.shared) Object.assign(moved, { by: done ? view.together?.me : '', fresh: false });
   const to = done ? 'done' : item.date > view.day ? 'later' : 'today';
   view[to] = done ? [moved, ...view[to]] : [...view[to], moved];
   keep(); render();
   outbox([...outbox().filter(j => j.id !== item.id || (flushing && j === outbox()[0])), { key: Date.now() + '-' + Math.random(), id: item.id, done, occ: item.occ, day: view.day }]);
   flush();
+}
+
+/** "I'm on it" on a task nobody has yet. */
+function takeOn(item) {
+  const before = copy(), me = view.together.me;
+  change(item.id, { who: me, mine: true, fields: { ...item.fields, who: me } });
+  send({ action: 'take', id: item.id }).catch(e => failed(e, 'לא נשמר', before));
+}
+/** Opened by the one it was given to: no longer new. */
+function seen(item) {
+  if (!item.fresh) return;
+  change(item.id, { fresh: false });
+  send({ action: 'seen', id: item.id }).catch(() => {});
+}
+function change(id, values) {
+  GROUPS.forEach(g => { view[g] = view[g].map(i => i.id === id ? { ...i, ...values } : i); });
+  keep(); render();
 }
 
 function setStar(id, on) {
@@ -305,28 +361,43 @@ $('bar').addEventListener('submit', async e => {
   e.preventDefault();
   const title = text.value.trim();
   if (!title) return text.focus();
-  const date = chosenDate(), id = 'new-' + Date.now();
+  const date = chosenDate();
   text.value = ''; pick.value = ''; pick.dispatchEvent(new Event('change')); grow();
+  await addItem({ title, date }, {}, () => { if (!text.value) { text.value = title; grow(); } });
+});
+
+$('share-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const title = $('share-text').value.trim(), who = $('share-who').value;
+  if (!title) return $('share-text').focus();
+  $('share-text').value = ''; $('share-who').value = '';
+  await addItem({ title, who, date: today() }, { shared: true, who, mine: owns(who), small: true },
+    () => { if (!$('share-text').value) { $('share-text').value = title; $('share-who').value = who; } });
+});
+
+/** On the page at once; `undo` gives the words back when the sheet refused them. */
+async function addItem(fields, extra, undo) {
+  const { title, date } = fields, id = 'new-' + Date.now();
   if (view) {
     const group = date > view.day ? 'later' : 'today';
-    view[group].push({ id, title, date, note: '', repeat: '', time: '', occ: '', waiting: '', saving: true, fields: {} });
+    view[group].push({ id, title, date, note: '', repeat: '', time: '', occ: '', waiting: '', saving: true, fields: {}, ...extra });
     if (group === 'later') view.later.sort((a, b) => a.date.localeCompare(b.date));
     render();
   }
   try {
-    const r = await send({ action: 'add', fields: { title, date } });
+    const r = await send({ action: 'add', fields, shared: !!extra.shared });
     if (view && view.today.concat(view.later).some(i => i.id === id)) { // ticks are still on their way
-      const fresh = r.view.today.concat(r.view.later).find(i => i.title === title && !GROUPS.some(g => view[g].some(o => o.id === i.id)));
+      const fresh = r.view.today.concat(r.view.later).find(i => i.title === title && !!i.shared === !!extra.shared && !GROUPS.some(g => view[g].some(o => o.id === i.id)));
       GROUPS.forEach(g => { view[g] = view[g].map(i => i.id === id && fresh ? fresh : i); });
       keep(); render();
     }
   } catch (err) {
     if (!localStorage.getItem(CODE)) return;
     if (view) { take(id); render(); }
-    if (!text.value) { text.value = title; grow(); }
+    undo();
     say('המשימה לא נוספה: ' + err.message);
   }
-});
+}
 
 /* ---------- editing ---------- */
 
@@ -360,6 +431,8 @@ function edit(item) {
   if (f.repeat.selectedIndex < 0) f.repeat.value = '';
   const on = (item.fields.days || '').replace(/[׳']/g, '').split(/[\s,]+/);
   dayBoxes.forEach(b => { b.checked = on.includes(b.value); });
+  $('who-box').hidden = !item.shared;
+  f.who.value = item.who || '';
   f.remind.checked = item.remind;
   $('edit-error').textContent = '';
   shape();
@@ -372,11 +445,12 @@ form.addEventListener('submit', async e => {
   fields.days = $('days').hidden ? '' : dayBoxes.filter(b => b.checked).map(b => b.value).join(',');
   fields.remind = f.remind.checked ? 'כן' : '';
   if (!fields.repeat) Object.assign(fields, { every: '', days: '', monthlyBy: '', untilTime: '', until: '', count: '' });
+  if (editing.shared) fields.who = f.who.value;
   const id = editing.id, before = copy(), item = editing;
   const date = v => v && v !== item.fields.date;
   $('editor').close();
   // Show the simple changes now; the sheet works out repeats and places.
-  GROUPS.forEach(g => { view[g] = view[g].map(i => i.id !== id ? i : { ...i, title: fields.title,
+  GROUPS.forEach(g => { view[g] = view[g].map(i => i.id !== id ? i : { ...i, title: fields.title, ...(i.shared ? { who: fields.who, mine: owns(fields.who) } : {}),
     time: i.repeat || fields.repeat ? i.time : fields.time.replace(/^0/, ''), fields: { ...i.fields, ...fields } }); });
   if (date(fields.date) && !fields.repeat && !item.repeat && !item.doneAt) {
     const moved = { ...view.today.concat(view.later).find(i => i.id === id), date: fields.date, waiting: '' };
@@ -395,7 +469,7 @@ form.addEventListener('submit', async e => {
 });
 $('cancel').addEventListener('click', () => $('editor').close());
 $('remove').addEventListener('click', () => {
-  if (!confirm('למחוק את "' + editing.title + '" מהגיליון?')) return;
+  if (!confirm('למחוק את "' + editing.title + '" ' + (editing.shared ? 'אצל שניכם?' : 'מהגיליון?'))) return;
   $('editor').close();
   remove(editing.id);
 });
@@ -416,6 +490,9 @@ $('login-form').addEventListener('submit', e => {
   $('code').value = '';
   start();
 });
+
+$('together').open = localStorage.getItem(TOGETHER) === '1';
+$('together').addEventListener('toggle', () => localStorage.setItem(TOGETHER, $('together').open ? '1' : ''));
 
 function start() {
   if (!window.TASKS_API) { $('login').hidden = false; $('login-error').textContent = 'האתר עוד לא חובר לגיליון (config.js)'; return; }

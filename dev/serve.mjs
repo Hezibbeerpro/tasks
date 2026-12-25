@@ -19,6 +19,9 @@ const types = { '.woff2': 'font/woff2', '.html': 'text/html', '.js': 'text/javas
 back.answers.push('דוגמה', '', 'NO'); back.ctx.addUser();
 const second = back.get('added()')[0].code;
 back.post({ code: second, action: 'add', fields: { title: 'לדוגמה, משתמש שני' } });
+back.answers.push('נועם', 'דנה'); back.ctx.setupTogether();
+const give = (code, title, who, more) => back.post({ ...(code ? { code } : {}), action: 'add', shared: true, fields: { title, who, ...more } });
+give('', 'לקבוע תור לטכנאי', ''); give(second, 'להזמין מתנה', 'נועם'); give('', 'לשלם חשבון', 'דנה', { date: iso(3) }); give('', 'לסדר את המחסן', 'שנינו');
 http.createServer((req, res) => {
   const url = req.url.split('?')[0];
   if (req.method === 'POST') {
