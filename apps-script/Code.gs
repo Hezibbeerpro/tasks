@@ -3,7 +3,7 @@
  * One script serves everyone: the entry code says whose sheet a request reads and writes.
  * No task or code is stored in this file: tasks are in each person's sheet, and the entry
  * codes are in the script's private properties.
- * Two people can also hold a third sheet together ("ביחד"). Its tasks have ids that start
+ * Two people can also hold a third sheet together ("משפחתי"). Its tasks have ids that start
  * with "s-", and each names who does it; that person also gets it in their own list.
  */
 const TZ = 'Asia/Jerusalem';
@@ -493,7 +493,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('משימות')
     .addItem('הצגת קודי הכניסה', 'showCode').addItem('החלפת קוד כניסה', 'replaceCode').addSeparator()
     .addItem('הוספת משתמש', 'addUser').addItem('הסרת משתמש', 'removeUser').addSeparator()
-    .addItem('הקמת "ביחד"', 'setupTogether').addItem('הכנת הגיליון', 'setup').addToUi();
+    .addItem('הקמת "משפחתי"', 'setupTogether').addItem('הכנת הגיליון', 'setup').addToUi();
 }
 
 /** Safe to run again: never touches existing tasks. */
@@ -596,7 +596,7 @@ function removeUser() {
 
 /** The list of two: the owner and one person. Running it again only changes the names shown. */
 function setupTogether() {
-  const title = 'הקמת "ביחד"', old = JSON.parse(props().getProperty('TOGETHER') || 'null');
+  const title = 'הקמת "משפחתי"', old = JSON.parse(props().getProperty('TOGETHER') || 'null');
   const known = old && added().find(u => u.sheet === old.members[1].sheet);
   const partner = known || pickUser(title, added());
   if (!partner) return;
@@ -605,7 +605,7 @@ function setupTogether() {
   const theirs = ask(title, 'השם של ' + partner.name + ', כפי שיופיע ליד משימות:');
   if (theirs === null) return;
   if (!mine || !theirs || mine === theirs || [mine, theirs].some(n => n === BOTH || isYes(n) || n.indexOf(',') >= 0)) return say(title, 'צריך שני שמות שונים, בלי פסיקים');
-  const file = known ? SpreadsheetApp.openById(old.sheet) : SpreadsheetApp.create('משימות – ביחד');
+  const file = known ? SpreadsheetApp.openById(old.sheet) : SpreadsheetApp.create('משימות – משפחתי');
   const blank = known ? [] : file.getSheets();
   locked(() => {
     prepare(file, true);
@@ -620,7 +620,7 @@ function setupTogether() {
     writeGuide(SpreadsheetApp.getActive());
     writeGuide(SpreadsheetApp.openById(partner.sheet));
   });
-  say('"ביחד" מוכן', 'התיבה תופיע באתר אצל ' + mine + ' ואצל ' + theirs + '.\nהגיליון המשותף: ' + file.getUrl());
+  say('"משפחתי" מוכן', 'התיבה תופיע באתר אצל ' + mine + ' ואצל ' + theirs + '.\nהגיליון המשותף: ' + file.getUrl());
 }
 
 const GUIDE_LINES = [
@@ -666,7 +666,7 @@ const GUIDE_LINES = [
 ];
 
 const SHARED_GUIDE = [
-  'הוראות לקלוד דואט: המשימות של שנינו ביחד',
+  'הוראות לקלוד דואט: המשימות המשפחתיות',
   '',
   'מה יש כאן',
   'משימות באחריות משותפת. משימה שיש לה מבצע מופיעה גם בלשונית "היום" בגיליון האישי של המבצע, ומשם מזכירים.',
@@ -677,7 +677,7 @@ const SHARED_GUIDE = [
 ];
 const PERSONAL_SHARED = url => [
   '',
-  'משימות זוגיות',
+  'משימות משפחתיות',
   'משימה שהמזהה שלה מתחיל ב-s- שייכת לשנינו. היא מופיעה כאן בלשונית "היום", אבל השורה שלה נמצאת בגיליון המשותף: ' + url,
   'את "בוצע ב" שלה קוראים וכותבים שם, בלשונית "משימות". מזכירים רק את מה שמופיע בלשונית "היום" כאן.',
 ];

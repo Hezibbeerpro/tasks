@@ -1,6 +1,6 @@
 // Keeps the page itself on the device, so it opens at once and without a network.
 // Tasks never pass through here. VERSION is written by dev/stamp.mjs.
-const VERSION = '6a300b821384';
+const VERSION = 'ecaf18dce81c';
 const FILES = ['./', 'config.js', 'app.js', 'style.css', 'check.svg', 'icon.svg', 'manifest.webmanifest',
   'fonts/rubik-hebrew.woff2', 'fonts/rubik-latin.woff2'];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION)

@@ -177,7 +177,7 @@ function card(item, group, boxed) {
   tick.append(box);
   const open = el('button', 'open'); open.type = 'button';
   const title = el('span', 'title', item.title);
-  if (item.shared && !boxed) title.append(' ', el('span', 'tag', item.who === view.together?.both ? 'ביחד, שנינו' : 'ביחד'));
+  if (item.shared && !boxed) title.append(' ', el('span', 'tag', item.who === view.together?.both ? 'משפחתי, שנינו' : 'משפחתי'));
   if (item.fresh && item.mine && !done) title.append(' ', el('span', 'tag new', 'חדש'));
   open.append(title);
   const who = boxed && (done && item.by ? 'סומן על ידי ' + item.by : item.who || (done ? '' : 'עוד לא נקבע מי'));
