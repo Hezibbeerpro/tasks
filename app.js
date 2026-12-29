@@ -24,7 +24,7 @@ async function call(body) {
 /** One request at a time; an answer replaces the page only when nothing newer is waiting. */
 function send(body) {
   pending++;
-  const run = chain.then(() => call(body)).finally(() => { pending--; });
+  const run = chain.then(() => call(body)).finally(() => { pending--; if (!pending && !outbox().length) updating(false); });
   chain = run.catch(() => {});
   return run.then(r => {
     if (!pending && !outbox().length) show(r.view);
@@ -69,12 +69,21 @@ async function flush() {
   } finally { flushing = false; }
 }
 
+/* While the first answer is on its way, the count may be old: the page says so in its place. */
+let count = '';
+function updating(on) {
+  $('app').classList.toggle('updating', on);
+  $('progress-text').textContent = on ? 'מתעדכן…' : count;
+}
+
 /** Time passed: redraw, so tasks whose hour is near move up even when the sheet has no news. */
 function rise() { if (view) render(); }
 
-async function refresh() {
+async function refresh(opening) {
   if (pending || !localStorage.getItem(CODE)) return;
-  if (outbox().length) { await flush(); return; }
+  if (opening) updating(true);
+  // Ticks bring the list back with them, unless all were too old to send.
+  if (outbox().length) { await flush(); if (outbox().length || pending || !$('app').classList.contains('updating')) return; }
   try { await send({ action: 'view' }); }
   catch (e) { if (localStorage.getItem(CODE)) say(e.message + (view ? '. מוצגת הרשימה האחרונה שנשמרה כאן' : '')); }
 }
@@ -88,7 +97,7 @@ function signOut(message) {
   $('login-error').textContent = message || '';
 }
 
-function say(text) { $('status').textContent = text; $('status').hidden = !text; }
+function say(text) { updating(false); $('status').textContent = text; $('status').hidden = !text; }
 
 /* ---------- the day ---------- */
 
@@ -313,7 +322,8 @@ function render() {
   $('date').textContent = noon(view.day).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
   $('school').hidden = view.school === false;
   $('progress').max = all || 1; $('progress').value = done;
-  $('progress-text').textContent = all ? done + ' מתוך ' + all + ' בוצעו' : '';
+  count = all ? done + ' מתוך ' + all + ' בוצעו' : '';
+  updating($('app').classList.contains('updating'));
   const starred = i => view.stars && i.star, usual = i => !starred(i);
   const now = mine.today.filter(i => !laterToday(i));
   const tonight = mine.today.filter(laterToday).sort((a, b) => minutes(...a.time.split(':').map(Number)) - minutes(...b.time.split(':').map(Number)));
@@ -508,6 +518,7 @@ function shape() {
   $('until-time').hidden = r !== 'שעות';
   $('count').hidden = r === 'שעות';
   $('reminders').hidden = !f.remind.checked;
+  $('who-box').hidden = f.owner.value !== 'shared';
   $('date-label').textContent = r ? 'מתאריך' : 'תאריך';
 }
 form.addEventListener('change', shape);
@@ -522,8 +533,10 @@ function edit(item) {
   $('link-box').hidden = !view.links; // an older script cannot keep links
   linkRows.forEach((r, i) => { r.url.value = item.links?.[i]?.url || ''; r.name.value = item.links?.[i]?.name || ''; });
   linkShape();
-  $('who-box').hidden = !item.shared;
-  f.who.value = item.who || '';
+  // Moving needs the shared list, and a script that knows how.
+  $('owner-box').hidden = !view.move || !view.together || !!view.together.error;
+  f.owner.value = item.shared ? 'shared' : 'private';
+  f.who.value = item.shared ? item.who : view.together?.me || '';
   f.remind.checked = item.remind;
   $('edit-error').textContent = '';
   shape();
@@ -541,25 +554,32 @@ form.addEventListener('submit', async e => {
     try { links = typedLinks(); } catch (err) { $('edit-error').textContent = err.message; return; }
     fields.links = links.map(l => (l.name ? l.name + ' | ' : '') + l.url).join('\n');
   }
-  if (editing.shared) fields.who = f.who.value;
-  const id = editing.id, before = copy(), item = editing;
+  const shared = f.owner.value === 'shared', item = editing, moved = shared !== !!item.shared;
+  if (shared) fields.who = f.who.value;
+  if (moved && !shared && !confirm('להעביר את "' + item.title + '" לרשימה הפרטית שלך? המשימה תוסר אצל ' + view.together.other + '.')) return;
+  const id = !moved ? item.id : shared ? 's-' + item.id : item.id.slice(2), before = copy();
+  const place = shared ? { who: fields.who, mine: owns(fields.who) } : {};
+  if (moved) Object.assign(place, { id, shared, fresh: false, by: shared && item.doneAt ? view.together.me : '' });
   const date = v => v && v !== item.fields.date;
   $('editor').close();
   // Show the simple changes now; the sheet works out repeats and places.
-  GROUPS.forEach(g => { view[g] = view[g].map(i => i.id !== id ? i : { ...i, title: fields.title, links, ...(i.shared ? { who: fields.who, mine: owns(fields.who) } : {}),
+  GROUPS.forEach(g => { view[g] = view[g].map(i => i.id !== item.id ? i : { ...i, title: fields.title, links, ...place,
     time: i.repeat || fields.repeat ? i.time : fields.time.replace(/^0/, ''), fields: { ...i.fields, ...fields } }); });
   if (date(fields.date) && !fields.repeat && !item.repeat && !item.doneAt) {
-    const moved = { ...view.today.concat(view.later).find(i => i.id === id), date: fields.date, waiting: '' };
+    const dated = { ...view.today.concat(view.later).find(i => i.id === id), date: fields.date, waiting: '' };
     take(id);
-    view[fields.date > view.day ? 'later' : 'today'].push(moved);
+    view[fields.date > view.day ? 'later' : 'today'].push(dated);
     view.later.sort((a, b) => a.date.localeCompare(b.date));
   }
   render();
-  try { await send({ action: 'update', id, fields }); }
+  try { await send(moved ? { action: 'move', id: item.id, shared, fields } : { action: 'update', id, fields }); }
   catch (err) {
     if (!localStorage.getItem(CODE)) return;
     view = before; render();
     edit({ ...item, links, remind: !!fields.remind, fields: { ...item.fields, ...fields } });
+    f.owner.value = shared ? 'shared' : 'private';
+    if (shared) f.who.value = fields.who;
+    shape();
     $('edit-error').textContent = 'השינוי לא נשמר: ' + err.message;
   }
 });
@@ -596,10 +616,14 @@ function start() {
   $('login').hidden = true; $('app').hidden = false;
   try { view = roll(JSON.parse(localStorage.getItem(CACHE))); } catch { view = null; }
   if (view) render(); else $('lists').replaceChildren(...Array.from({ length: 5 }, () => el('div', 'ghost')));
-  refresh();
+  refresh(true);
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { rise(); refresh(); } });
-addEventListener('online', refresh);
+let left = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { left = Date.now(); return; }
+  rise(); refresh(Date.now() - left > 60 * 1000);
+});
+addEventListener('online', () => refresh());
 setInterval(() => { if (!document.hidden) { rise(); refresh(); } }, 5 * 60 * 1000);
 start();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

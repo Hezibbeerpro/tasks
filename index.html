@@ -78,6 +78,10 @@
   <form id="edit-form">
     <label>משימה<input name="title" required maxlength="500"></label>
     <label>הערה<input name="note" maxlength="500"></label>
+    <fieldset id="owner-box" hidden><legend>של מי</legend>
+      <label><input type="radio" name="owner" value="private"><span>פרטית</span></label>
+      <label><input type="radio" name="owner" value="shared"><span>משפחתית</span></label>
+    </fieldset>
     <label id="who-box" hidden>מי מבצע<select name="who"></select></label>
     <fieldset id="link-box"><legend>לינקים, עד שלושה</legend><div id="link-rows"></div></fieldset>
     <div class="pair">

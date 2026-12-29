@@ -21,6 +21,8 @@ const COLS = {
 };
 const PAIR_COLS = { who: 'מבצע', by: 'סומן על ידי', fresh: 'חדש אצל' }; // only in the shared sheet
 const BOTH = 'שנינו';
+// A task keeps its id when it moves between a private sheet and the shared one, but for the "s-".
+const twinOf = id => isShared(id) ? id.slice(2) : 's-' + id;
 const isShared = id => /^s-/.test(id || '');
 const owns = (who, name) => !!who && (who === name || who === BOTH);
 const EDITABLE = ['title', 'note', 'date', 'time', 'repeat', 'every', 'days', 'monthlyBy',
@@ -209,7 +211,7 @@ function reminderHours(t) {
 /** The whole page: rows (display strings) + now {day, min} -> today / later / done.
  *  Shared tasks of a pair {me, other} are all here; `mine` says which belong in this person's list. */
 function buildView(rows, now, pair) {
-  const out = { day: now.day, stars: true, links: true, today: [], later: [], done: [] }, today = num(now.day);
+  const out = { day: now.day, stars: true, links: true, move: true, today: [], later: [], done: [] }, today = num(now.day);
   rows.forEach((raw, index) => {
     if (!String(raw.title || '').trim()) return;
     const t = readTask(raw, now), rep = !!t.repeat;
@@ -395,6 +397,9 @@ function addTask(db, input, more) {
   if (!f.title) throw new Error('למשימה חייב להיות שם');
   f.date = f.date || db.now.day;
   f.id = newId(db.shared);
+  append(db, f);
+}
+function append(db, f) {
   const line = Array(db.width).fill('');
   Object.keys(f).forEach(k => { line[db.col[k]] = safe(f[k]); });
   const last = db.rows.length ? db.rows[db.rows.length - 1].row : 1;
@@ -422,6 +427,18 @@ function updateShared(db, row, input, pair) {
   if (input.star !== undefined) f.star = names(isYes(row.star) ? pair.me + ',' + pair.other : row.star).filter(n => n !== pair.me).concat(f.star ? pair.me : []).join(', ');
   if (input.who !== undefined) Object.assign(f, assignment(input.who, row, pair));
   write(db, row, f);
+}
+/** From a private sheet to the shared one, or back to the private sheet of whoever moves it.
+ *  Written in the new place before it leaves the old one; a repeat after a failure finishes the job. */
+function moveTask(from, to, row, input, pair) {
+  const f = {}, starred = isYes(row.star) || (from.shared && names(row.star).indexOf(pair.me) >= 0);
+  Object.keys(COLS).forEach(k => { f[k] = row[k]; });
+  Object.assign(f, cleanFields(input), { id: twinOf(row.id), star: !starred ? '' : to.shared ? pair.me : 'כן' });
+  if (to.shared) Object.assign(f, assignment(input.who, { who: '', fresh: '' }, pair), { by: row.doneAt.trim() ? pair.me : '' });
+  const there = to.rows.find(r => r.id === f.id);
+  if (there) write(to, there, f); else append(to, f);
+  SpreadsheetApp.flush();
+  removeTask(from, row.id);
 }
 /** "I'm on it": refused when the other one was faster. */
 function takeTask(db, row, pair) {
@@ -486,8 +503,14 @@ const normalCode = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 function handle(req, user) {
   return locked(() => {
-    const all = loadAll(user), pair = all.pair, shared = req.action === 'add' ? !!req.shared : isShared(req.id);
-    const db = shared ? all.shared : all.mine, fields = req.fields || {};
+    const all = loadAll(user), pair = all.pair, fields = req.fields || {};
+    let shared = req.action === 'add' ? !!req.shared : isShared(req.id);
+    const has = (db, id) => !!db && db.rows.some(r => r.id === id);
+    // A page that has not heard of a move yet still finds the task.
+    if (req.id && !has(shared ? all.shared : all.mine, req.id) && has(shared ? all.mine : all.shared, twinOf(req.id))) {
+      req.id = twinOf(req.id); shared = !shared;
+    }
+    const db = shared ? all.shared : all.mine;
     if (!db) throw new Error(all.error || 'הרשימה המשותפת עוד לא הוקמה');
     if (req.action === 'done') {
       setDone(db, req.id, !!req.done, String(req.occ || ''));
@@ -497,10 +520,15 @@ function handle(req, user) {
       }
     }
     else if (req.action === 'add') addTask(db, fields, shared ? assignment(fields.who, { who: '', fresh: '' }, pair) : {});
-    else if (shared && req.action === 'update') updateShared(db, find(db, req.id), fields, pair);
+    else if (req.action === 'move' && !!req.shared !== shared) {
+      const to = shared ? all.mine : all.shared;
+      if (!to) throw new Error(all.error || 'הרשימה המשותפת עוד לא הוקמה');
+      moveTask(db, to, find(db, req.id), fields, pair);
+    }
+    else if (shared && (req.action === 'update' || req.action === 'move')) updateShared(db, find(db, req.id), fields, pair);
     else if (shared && req.action === 'take') takeTask(db, find(db, req.id), pair);
     else if (shared && req.action === 'seen') { const row = find(db, req.id); if (row.fresh === pair.me) write(db, row, { fresh: '' }); }
-    else if (req.action === 'update') write(db, find(db, req.id), cleanFields(fields));
+    else if (req.action === 'update' || req.action === 'move') write(db, find(db, req.id), cleanFields(fields));
     else if (req.action === 'remove') removeTask(db, req.id);
     else if (req.action !== 'view') throw new Error('פעולה לא מוכרת');
     const view = viewOf(all);

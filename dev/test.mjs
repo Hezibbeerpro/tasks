@@ -322,6 +322,49 @@ test('together: rows copied between sheets get ids of their own', () => {
   assert.equal(ids.length, 4); assert.equal(new Set(ids).size, 4); assert.equal(ids.filter(i => i.startsWith('s-')).length, 2);
 });
 
+test('move: private to shared and back, with everything on it', () => {
+  const { a, me, her, add, shared } = couple();
+  a.seed([{ title: 'x', id: 'x', date: '2026-12-01', repeat: 'שבוע', days: 'ג', time: '09:00', note: 'n', links: 'M | https://a.example', remind: 'כן', reminders: '08:00', star: 'כן', doneAt: '2026-12-22 09:00' },
+    { title: 'stays', id: 'stays', date: '2026-12-23' }]);
+  const own = () => a.sheets['משימות'].cells.slice(1).map(l => l[0]), ours = () => shared()['משימות'].cells.slice(1).map(l => l[0]);
+  const before = get(me({ action: 'view' }), 'x');
+  let i = get(me({ action: 'move', id: 'x', shared: true, fields: { title: 'x2', who: 'Dana' } }), 's-x');
+  assert.deepEqual(own(), ['stays']); assert.deepEqual(ours(), ['x2']);
+  assert.deepEqual([i.shared, i.who, i.mine, i.star, i.fresh], [true, 'Dana', false, true, false]);
+  for (const k of ['repeat', 'time', 'note', 'links', 'remind', 'date', 'doneAt']) assert.deepEqual(i[k], before[k], k);
+  const hers = get(her({ action: 'view' }), 's-x');
+  assert.deepEqual([hers.mine, hers.fresh, hers.star], [true, true, false]);
+  // a tick sent with the old id still lands, and so does the same move sent again
+  assert.equal(get(me({ action: 'done', id: 'x', done: true, occ: i.occ }), 's-x').by, 'Noam');
+  me({ action: 'move', id: 'x', shared: true, fields: { title: 'x2', who: 'שנינו' } });
+  assert.deepEqual(ours(), ['x2']); assert.equal(get(her({ action: 'view' }), 's-x').mine, true);
+  // whoever takes it back has it alone
+  i = get(her({ action: 'move', id: 's-x', shared: false, fields: { title: 'x3' } }), 'x');
+  assert.equal(i.shared, undefined); assert.equal(i.star, false); assert.deepEqual(ours(), []);
+  assert.equal(all(me({ action: 'view' }).view).length, 1);
+  assert.match(me({ action: 'done', id: 's-x', done: true }).message, /לא קיימת/);
+  // back to its owner keeps the owner's star
+  const y = add(me, 'y', 'Noam', { star: '' }); me({ action: 'update', id: y.id, fields: { star: 'כן' } });
+  assert.equal(get(me({ action: 'move', id: y.id, shared: false, fields: {} }), y.id.slice(2)).star, true);
+});
+
+test('move: refused values change nothing, half a move is finished by the next try, no pair no move', () => {
+  const { a, me, add, shared } = couple();
+  const id = all(me({ action: 'add', fields: { title: 'x' } }).view)[0].id;
+  assert.match(me({ action: 'move', id, shared: true, fields: { who: 'Someone' } }).message, /מבצע/);
+  assert.match(me({ action: 'move', id, shared: true, fields: { title: '' } }).message, /שם/);
+  assert.equal(shared()['משימות'].cells.length, 1); assert.equal(a.sheets['משימות'].cells.length, 2);
+  const sheet = a.sheets['משימות'], cut = sheet.deleteRow;
+  sheet.deleteRow = () => { throw new Error('Google'); };
+  assert.match(me({ action: 'move', id, shared: true, fields: { who: 'Noam' } }).message, /Google/);
+  assert.equal(all(me({ action: 'view' }).view).length, 2); // twice for a moment, never lost
+  sheet.deleteRow = cut;
+  assert.equal(all(me({ action: 'move', id, shared: true, fields: { who: 'Noam' } }).view).length, 1);
+  const b = at('2026-12-23 10:00'); b.seed([{ title: 'z', id: 'z', date: '2026-12-23' }]);
+  assert.equal(b.post({ action: 'move', id: 'z', shared: true, fields: {} }).error, 'failed');
+  assert.equal(b.post({ action: 'view' }).view.today.length, 1);
+});
+
 test('the page was stamped after its last change (node dev/stamp.mjs)', async () => {
   const { sw, version } = (await import('./stamp.mjs')).stamp();
   assert.ok(sw.includes(`VERSION = '${version}'`));

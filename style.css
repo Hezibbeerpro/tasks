@@ -44,6 +44,7 @@ header p { margin: 4px 0 0; color: var(--soft); }
 #progress::-webkit-progress-bar { background: var(--line); }
 #progress::-webkit-progress-value { background: var(--green); border-radius: 3px; transition: inline-size .3s ease-out; }
 #progress::-moz-progress-bar { background: var(--green); border-radius: 3px; }
+.updating #progress { animation: breathe .8s ease-in-out infinite alternate; }
 
 #bar { border: 1px solid var(--field); border-radius: 16px; padding: 5px; margin-bottom: 20px; background: var(--card); }
 #bar:focus-within { border-color: var(--green); }
@@ -136,6 +137,13 @@ dialog::backdrop { background: rgb(10 20 15 / .45); }
 #edit-form .inline input { width: 76px; margin: 0 6px; }
 #edit-form .check { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: 16px; min-height: 44px; }
 #edit-form .check input { width: 20px; min-height: 20px; margin: 0; accent-color: var(--green); }
+#owner-box { display: grid; grid-template-columns: 1fr 1fr; gap: 0 4px; margin: 0; padding: 0; border: 0; min-width: 0; }
+#owner-box legend { padding: 0; margin-bottom: 4px; font-size: 14px; color: var(--soft); }
+#edit-form #owner-box label { position: relative; cursor: pointer; }
+#edit-form #owner-box input { position: absolute; inset: 0; margin: 0; padding: 0; min-height: 0; height: 100%; opacity: 0; cursor: pointer; }
+#owner-box span { display: grid; place-items: center; min-height: 44px; border: 1px solid var(--field); border-radius: 12px; font-size: 16px; }
+#owner-box :checked + span { border-color: var(--green); background: var(--tint); color: var(--ink); font-weight: 500; }
+#owner-box :focus-visible + span { outline: 2px solid var(--green); outline-offset: 2px; }
 #link-box { border: 0; padding: 0; margin: 0; min-width: 0; }
 #link-box legend { padding: 0; margin-bottom: 4px; font-size: 14px; color: var(--soft); }
 #link-rows { display: grid; gap: 8px; }
