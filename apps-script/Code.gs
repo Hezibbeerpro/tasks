@@ -17,14 +17,16 @@ const COLS = {
   title: 'משימה', note: 'הערה', date: 'תאריך', time: 'שעה', repeat: 'חזרה', every: 'כל',
   days: 'ימים', monthlyBy: 'חודשי לפי', until: 'עד תאריך', count: 'מספר פעמים',
   untilTime: 'עד שעה', size: 'גודל', remind: 'תזכורת פעילה', reminders: 'שעות תזכורת',
-  doneAt: 'בוצע ב', doneFor: 'בוצע עבור', id: 'מזהה', star: 'כוכב',
+  doneAt: 'בוצע ב', doneFor: 'בוצע עבור', id: 'מזהה', star: 'כוכב', links: 'לינקים',
 };
 const PAIR_COLS = { who: 'מבצע', by: 'סומן על ידי', fresh: 'חדש אצל' }; // only in the shared sheet
 const BOTH = 'שנינו';
 const isShared = id => /^s-/.test(id || '');
 const owns = (who, name) => !!who && (who === name || who === BOTH);
 const EDITABLE = ['title', 'note', 'date', 'time', 'repeat', 'every', 'days', 'monthlyBy',
-  'until', 'count', 'untilTime', 'size', 'remind', 'reminders', 'star'];
+  'until', 'count', 'untilTime', 'size', 'remind', 'reminders', 'star', 'links'];
+const NEWER = ['star', 'links']; // columns a sheet made earlier gets by itself
+const MAX_LINKS = 3;
 const REPEATS = ['שעות', 'יום', 'שבוע', 'חודש', 'שנה'];
 const MONTHLY = ['תאריך קבוע', 'אותו יום בשבוע', 'אותו יום בשבוע, האחרון בחודש'];
 const DAY_LETTERS = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];
@@ -102,12 +104,26 @@ function readTask(raw, now) {
   t.fields.time = t.time || t.fields.time;
   t.fields.untilTime = t.untilTime || t.fields.untilTime;
   t.fields.repeat = t.repeat || t.fields.repeat;
+  t.links = check('links', readLinks(t.links).length ? readLinks(t.links) : '') || [];
   t.remind = isYes(t.remind);
   t.reminderTimes = t.reminders.split(/[,;\s]+/).map(parseTime).filter(Boolean).sort();
   t.start = t.date || now.day;
   t.done = moment(t.doneAt, year);
   t.doneDate = parseDate(t.doneFor, year);
   return t;
+}
+
+/** "name | https://..." on each line of the cell; the name may be missing. */
+function readLinks(text) {
+  const out = [];
+  String(text || '').split('\n').forEach(line => {
+    let from = 0;
+    line.replace(/https?:\/\/\S+/gi, (url, at) => {
+      out.push({ name: line.slice(from, at).replace(/[|,;\s]+/g, ' ').trim(), url: url.replace(/[,;]+$/, '') });
+      from = at + url.length;
+    });
+  });
+  return out;
 }
 
 function matches(t, n) {
@@ -193,7 +209,7 @@ function reminderHours(t) {
 /** The whole page: rows (display strings) + now {day, min} -> today / later / done.
  *  Shared tasks of a pair {me, other} are all here; `mine` says which belong in this person's list. */
 function buildView(rows, now, pair) {
-  const out = { day: now.day, stars: true, today: [], later: [], done: [] }, today = num(now.day);
+  const out = { day: now.day, stars: true, links: true, today: [], later: [], done: [] }, today = num(now.day);
   rows.forEach((raw, index) => {
     if (!String(raw.title || '').trim()) return;
     const t = readTask(raw, now), rep = !!t.repeat;
@@ -202,6 +218,7 @@ function buildView(rows, now, pair) {
       id: t.id, title: t.title, index: index, repeat: repeatText(t), time: clock(t.time), date: '', occ: '',
       note: [t.note, extra.length && t.time ? (extra.length > 1 ? 'תזכורות נוספות ב־' : 'תזכורת נוספת ב־') + extra.join(', ') : ''].filter(Boolean).join(' · '),
       small: t.size ? t.size === 'קטנה' : rep, waiting: '', remind: t.remind, star: isYes(raw.star),
+      links: t.links.slice(0, MAX_LINKS),
       problem: t.problems.length ? 'לא הצלחתי לקרוא: ' + t.problems.join(', ') : '',
       doneAt: t.done ? t.done.date + ' ' + t.done.time : '', fields: t.fields,
       reminderHours: t.remind ? reminderHours(t) : [],
@@ -310,7 +327,7 @@ function load(file, shared) {
   const values = sheet.getDataRange().getDisplayValues(), head = values[0].map(h => h.trim()), col = {};
   Object.keys(cols).forEach(k => {
     col[k] = head.indexOf(cols[k]);
-    if (col[k] < 0 && k === 'star') { // a sheet from before stars: complete it once
+    if (col[k] < 0 && NEWER.indexOf(k) >= 0) {
       col[k] = head.push(COLS[k]) - 1;
       sheet.getRange(1, col[k] + 1).setValue(COLS[k]);
       writeGuide(file);
@@ -352,7 +369,7 @@ function cleanFields(input) {
   const out = {}, year = +nowParts().day.slice(0, 4);
   EDITABLE.forEach(k => {
     if (input[k] === undefined || input[k] === null) return;
-    let v = String(input[k]).trim().slice(0, 500);
+    let v = String(input[k]).trim().slice(0, k === 'links' ? 9000 : 500);
     const need = ok => { if (v && !ok) throw new Error('ערך לא תקין בשדה "' + COLS[k] + '": ' + v); return ok || ''; };
     if (k === 'date' || k === 'until') v = need(parseDate(v, year));
     if (k === 'time' || k === 'untilTime') v = need(parseTime(v));
@@ -360,6 +377,11 @@ function cleanFields(input) {
     if (k === 'every' || k === 'count') v = need(/^[1-9]\d{0,2}$/.test(v) && v);
     if (k === 'monthlyBy') v = need(MONTHLY.indexOf(v) >= 0 && v);
     if (k === 'size') v = need(['קטנה', 'גדולה'].indexOf(v) >= 0 && v);
+    if (k === 'links') {
+      const list = readLinks(v);
+      need(list.length > 0 && list.length <= MAX_LINKS && list.every(l => l.url.length <= 2000));
+      v = list.map(l => (l.name ? l.name.slice(0, 100) + ' | ' : '') + l.url).join('\n');
+    }
     if (k === 'remind' || k === 'star') v = isYes(v) ? 'כן' : '';
     if (k === 'reminders') v = v.split(/[,;\s]+/).filter(Boolean).map(x => need(parseTime(x))).join(', ');
     out[k] = v;
@@ -520,7 +542,7 @@ function prepare(book, shared) {
   const column = k => sheet.getRange(2, head.indexOf(COLS[k]) + 1, sheet.getMaxRows() - 1, 1);
   ['date', 'until', 'doneFor'].forEach(k => column(k).setNumberFormat('yyyy-mm-dd'));
   ['time', 'untilTime'].forEach(k => column(k).setNumberFormat('hh:mm'));
-  ['title', 'note', 'reminders', 'id', 'days'].forEach(k => column(k).setNumberFormat('@'));
+  ['title', 'note', 'reminders', 'id', 'days', 'links'].forEach(k => column(k).setNumberFormat('@'));
   column('doneAt').setNumberFormat('yyyy-mm-dd hh:mm');
   const pick = (k, list) => column(k).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(list, true).setAllowInvalid(true).build());
   pick('repeat', REPEATS); pick('monthlyBy', MONTHLY); pick('size', ['קטנה', 'גדולה']); pick('remind', ['כן']);
@@ -658,6 +680,7 @@ const GUIDE_LINES = [
   'עד שעה: סוף היום בחזרה לפי שעות. ריק פירושו 22:00.',
   'גודל: קטנה או גדולה. ריק פירושו קטנה לחוזרת וגדולה לחד-פעמית.',
   'תזכורת פעילה: "כן" אם להזכיר. שעות תזכורת: 07:00, 09:30.',
+  'לינקים: עד שלושה, כל אחד בשורה משלו בתוך התא: שם | https://example.com. השם לא חובה.',
   'כוכב: "כן" למשימה חשובה. האתר מציג אותה בראש העמוד. ריק פירושו המקום הרגיל.',
   '',
   'מה לא לעשות',

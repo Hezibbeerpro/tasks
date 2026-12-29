@@ -91,7 +91,19 @@ ul { list-style: none; margin: 0; padding: 0; }
 .star svg { width: 22px; height: 22px; fill: none; stroke: var(--field); stroke-width: 1.6; stroke-linejoin: round; transition: fill .15s, stroke .15s; }
 .star:hover svg { stroke: var(--star); }
 .star[aria-pressed="true"] svg { fill: var(--star); stroke: var(--star); }
-.when:has(+ .star) { padding-inline-end: 0; }
+.when:has(+ .star), .when:has(+ .link) { padding-inline-end: 0; }
+.link { flex: none; align-self: stretch; display: grid; place-items: center; width: 40px; min-height: 0; padding: 0; border: 0; border-radius: 14px; background: none; }
+.link:hover { background: none; }
+.link svg { width: 20px; height: 20px; fill: none; stroke: var(--soft); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: stroke .15s; }
+.link:hover svg, .link[aria-expanded="true"] svg { stroke: var(--green); }
+#links { position: fixed; z-index: 3; width: max-content; min-width: 150px; max-width: min(300px, calc(100vw - 16px)); padding: 6px; border: 1px solid var(--field); border-radius: 14px; background: var(--card); box-shadow: 0 6px 24px rgb(10 30 20 / .18); }
+#links::before { content: ''; position: absolute; top: -7px; left: var(--tip); width: 12px; height: 12px; margin-left: -6px; border: 1px solid var(--field); border-width: 1px 0 0 1px; background: var(--card); transform: rotate(45deg); }
+#links.up::before { top: auto; bottom: -7px; border-width: 0 1px 1px 0; }
+#links a { position: relative; display: grid; align-content: center; min-height: 44px; padding: 6px 12px; border-radius: 9px; color: var(--ink); text-decoration: none; }
+#links a:hover { background: var(--tint); }
+#links span, #links small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#links small { color: var(--soft); font-size: 13px; direction: ltr; text-align: right; }
+
 .done.task { background: none; }
 .done .title { text-decoration: line-through; color: var(--soft); font-weight: 400; }
 .empty { margin: 0; padding: 28px 16px; text-align: center; color: var(--soft); border: 1px dashed var(--field); border-radius: 16px; }
@@ -124,6 +136,11 @@ dialog::backdrop { background: rgb(10 20 15 / .45); }
 #edit-form .inline input { width: 76px; margin: 0 6px; }
 #edit-form .check { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: 16px; min-height: 44px; }
 #edit-form .check input { width: 20px; min-height: 20px; margin: 0; accent-color: var(--green); }
+#link-box { border: 0; padding: 0; margin: 0; min-width: 0; }
+#link-box legend { padding: 0; margin-bottom: 4px; font-size: 14px; color: var(--soft); }
+#link-rows { display: grid; gap: 8px; }
+.link-row { display: grid; grid-template-columns: 3fr 2fr; gap: 8px; }
+.link-row input { min-width: 0; }
 #days { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 #days legend { font-size: 14px; color: var(--soft); margin-bottom: 4px; }
 #edit-form #days label { position: relative; width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--field); border-radius: 50%; background: var(--card); color: var(--ink); cursor: pointer; }

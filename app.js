@@ -136,6 +136,66 @@ function starButton(item) {
   return b;
 }
 
+/* ---------- links: an icon on the task, and a balloon with up to three of them ---------- */
+
+const balloon = $('links');
+let anchor = null, pinned = false, leaving = 0;
+const host = url => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; } };
+
+function linkButton(item) {
+  const b = el('button', 'link'), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.append(path);
+  b.type = 'button'; b.append(svg);
+  b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-controls', 'links');
+  b.setAttribute('aria-label', 'לינקים: ' + item.title);
+  // A mouse opens it by hovering; a finger or the keyboard, by pressing.
+  b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') { clearTimeout(leaving); if (anchor !== b) openLinks(b, item); } });
+  b.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') leave(); });
+  b.addEventListener('click', e => {
+    if (anchor === b && pinned) return closeLinks();
+    if (anchor !== b) openLinks(b, item);
+    pinned = true;
+    if (!e.detail) balloon.querySelector('a')?.focus();
+  });
+  return b;
+}
+function openLinks(b, item) {
+  closeLinks();
+  anchor = b; b.setAttribute('aria-expanded', 'true');
+  balloon.replaceChildren(...item.links.map(l => {
+    const a = el('a'); a.href = l.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    a.append(el('span', '', l.name || host(l.url)));
+    if (l.name) a.append(el('small', '', host(l.url)));
+    a.addEventListener('click', () => closeLinks());
+    return a;
+  }));
+  balloon.hidden = false;
+  const at = b.getBoundingClientRect(), box = balloon.getBoundingClientRect(), mid = at.left + at.width / 2;
+  const left = Math.max(8, Math.min(mid - box.width / 2, document.documentElement.clientWidth - box.width - 8));
+  const bar = $('bar').getBoundingClientRect(), floor = getComputedStyle($('bar')).position === 'fixed' ? bar.top : innerHeight;
+  const middle = at.top + at.height / 2, up = middle + 20 + box.height > floor;
+  balloon.classList.toggle('up', up);
+  balloon.style.left = left + 'px';
+  balloon.style.top = (up ? middle - 20 - box.height : middle + 20) + 'px';
+  balloon.style.setProperty('--tip', mid - left + 'px');
+}
+function closeLinks(back) {
+  clearTimeout(leaving);
+  if (!anchor) return;
+  anchor.setAttribute('aria-expanded', 'false');
+  if (back) anchor.focus();
+  anchor = null; pinned = false; balloon.hidden = true;
+}
+function leave() { clearTimeout(leaving); if (!pinned) leaving = setTimeout(closeLinks, 250); }
+balloon.addEventListener('pointerenter', () => clearTimeout(leaving));
+balloon.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') leave(); });
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#links, .link')) closeLinks(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && anchor) closeLinks(true); });
+addEventListener('scroll', () => closeLinks(), { passive: true });
+addEventListener('resize', () => closeLinks());
+
 const DAYS = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];
 function dayText(iso) {
   const d = noon(iso), gap = Math.round((d - noon(view.day)) / 864e5);
@@ -190,6 +250,7 @@ function card(item, group, boxed) {
   if (group !== 'done' && (item.date > view.day || laterToday(item))) group = 'later'; // also when pinned to the top
   const when = done ? '' : [group === 'later' && dayText(item.date), !(group === 'later' && repeatLine(item) !== item.repeat) && item.time].filter(Boolean).join(' ');
   if (when) li.append(el('span', 'when', when));
+  if (item.links?.length) li.append(linkButton(item));
   if (boxed && !item.who && !done) {
     const b = el('button', 'take', 'אני על זה');
     b.type = 'button'; b.disabled = !!item.saving;
@@ -243,6 +304,7 @@ const doneToday = i => {
 };
 
 function render() {
+  closeLinks();
   const before = new Map([...document.querySelectorAll('.task')].filter(n => n.offsetHeight).map(n => [n.dataset.id, n.getBoundingClientRect().top]));
   const active = document.activeElement, focus = active?.closest?.('.task')?.dataset.id;
   const part = active?.classList.contains('star') ? '.star' : active?.classList.contains('open') ? '.open' : 'input';
@@ -408,6 +470,32 @@ DAYS.forEach(d => {
   const l = el('label', '', d + '׳'), i = el('input');
   i.type = 'checkbox'; i.value = d; l.append(i); $('days').append(l);
 });
+for (let i = 0; i < 3; i++) {
+  const row = el('div', 'link-row'), url = el('input'), name = el('input');
+  url.dir = 'ltr'; url.inputMode = 'url'; url.maxLength = 2000; url.placeholder = 'https://'; url.autocomplete = name.autocomplete = 'off';
+  name.maxLength = 100; name.placeholder = 'שם (לא חובה)';
+  url.setAttribute('aria-label', 'כתובת לינק ' + (i + 1)); name.setAttribute('aria-label', 'שם לינק ' + (i + 1));
+  row.append(url, name); $('link-rows').append(row);
+}
+const linkRows = [...$('link-rows').children].map(row => ({ row, url: row.children[0], name: row.children[1] }));
+/** One empty row at a time: the next opens when this one is filled. */
+function linkShape() {
+  linkRows.forEach((r, i) => { r.row.hidden = i > 0 && !r.url.value.trim() && !r.name.value.trim() && !linkRows[i - 1].url.value.trim(); });
+}
+$('link-rows').addEventListener('input', linkShape);
+/** What was typed -> [{name, url}]; an address without https:// gets it. */
+function typedLinks() {
+  return linkRows.filter(r => r.url.value.trim() || r.name.value.trim()).map(r => {
+    const typed = r.url.value.trim();
+    let url;
+    try { url = new URL(/^[a-z][a-z\d+.-]*:(?!\d)/i.test(typed) ? typed : 'https://' + typed); } catch { /* reported below */ }
+    if (!url || !/^https?:$/.test(url.protocol) || !/\.|^localhost$/.test(url.hostname) || url.href.length > 2000) {
+      r.url.focus();
+      throw new Error(typed ? 'הכתובת לא תקינה: ' + typed.slice(0, 60) : 'חסרה כתובת ללינק "' + r.name.value.trim() + '"');
+    }
+    return { name: r.name.value.replace(/https?:\/\/\S*/gi, '').replace(/[|,;\s]+/g, ' ').trim(), url: url.href };
+  });
+}
 const dayBoxes = [...$('days').querySelectorAll('input')];
 
 function shape() {
@@ -431,6 +519,9 @@ function edit(item) {
   if (f.repeat.selectedIndex < 0) f.repeat.value = '';
   const on = (item.fields.days || '').replace(/[׳']/g, '').split(/[\s,]+/);
   dayBoxes.forEach(b => { b.checked = on.includes(b.value); });
+  $('link-box').hidden = !view.links; // an older script cannot keep links
+  linkRows.forEach((r, i) => { r.url.value = item.links?.[i]?.url || ''; r.name.value = item.links?.[i]?.name || ''; });
+  linkShape();
   $('who-box').hidden = !item.shared;
   f.who.value = item.who || '';
   f.remind.checked = item.remind;
@@ -445,12 +536,17 @@ form.addEventListener('submit', async e => {
   fields.days = $('days').hidden ? '' : dayBoxes.filter(b => b.checked).map(b => b.value).join(',');
   fields.remind = f.remind.checked ? 'כן' : '';
   if (!fields.repeat) Object.assign(fields, { every: '', days: '', monthlyBy: '', untilTime: '', until: '', count: '' });
+  let links = editing.links || [];
+  if (view.links) {
+    try { links = typedLinks(); } catch (err) { $('edit-error').textContent = err.message; return; }
+    fields.links = links.map(l => (l.name ? l.name + ' | ' : '') + l.url).join('\n');
+  }
   if (editing.shared) fields.who = f.who.value;
   const id = editing.id, before = copy(), item = editing;
   const date = v => v && v !== item.fields.date;
   $('editor').close();
   // Show the simple changes now; the sheet works out repeats and places.
-  GROUPS.forEach(g => { view[g] = view[g].map(i => i.id !== id ? i : { ...i, title: fields.title, ...(i.shared ? { who: fields.who, mine: owns(fields.who) } : {}),
+  GROUPS.forEach(g => { view[g] = view[g].map(i => i.id !== id ? i : { ...i, title: fields.title, links, ...(i.shared ? { who: fields.who, mine: owns(fields.who) } : {}),
     time: i.repeat || fields.repeat ? i.time : fields.time.replace(/^0/, ''), fields: { ...i.fields, ...fields } }); });
   if (date(fields.date) && !fields.repeat && !item.repeat && !item.doneAt) {
     const moved = { ...view.today.concat(view.later).find(i => i.id === id), date: fields.date, waiting: '' };
@@ -463,7 +559,7 @@ form.addEventListener('submit', async e => {
   catch (err) {
     if (!localStorage.getItem(CODE)) return;
     view = before; render();
-    edit({ ...item, remind: !!fields.remind, fields: { ...item.fields, ...fields } });
+    edit({ ...item, links, remind: !!fields.remind, fields: { ...item.fields, ...fields } });
     $('edit-error').textContent = 'השינוי לא נשמר: ' + err.message;
   }
 });

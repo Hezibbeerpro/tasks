@@ -117,14 +117,14 @@ test('star: kept in the sheet, and off again', () => {
   assert.equal(of(a.post({ action: 'update', id: 'x', fields: { star: '' } })), false);
 });
 
-test('a sheet from before stars gets the column by itself', () => {
+test('a sheet from before stars and links gets the columns by itself', () => {
   const a = at('2026-12-23 10:00');
   a.seed([{ title: 'x', id: 'x', date: '2026-12-23' }]);
   const cells = a.sheets['משימות'].cells;
-  cells.forEach(l => l.pop());
+  cells.forEach(l => l.splice(-2));
   a.post({ action: 'view' });
   a.post({ action: 'update', id: 'x', fields: { star: 'כן' } });
-  assert.equal(cells[0].at(-1), 'כוכב'); assert.equal(cells[0].length, 18); assert.equal(cells[1][17], 'כן');
+  assert.deepEqual(cells[0].slice(-2), ['כוכב', 'לינקים']); assert.equal(cells[0].length, 19); assert.equal(cells[1][17], 'כן');
   assert.ok(a.sheets['הוראות לקלוד דואט'].cells.some(l => /כוכב/.test(l[0])));
 });
 
@@ -201,6 +201,32 @@ test("one person's missing sheet does not stop the others", () => {
   a.files[y.sheet].sheets['היום'].cells = []; delete a.files[x.sheet];
   assert.throws(() => a.get('refreshToday')(), /A: /);
   assert.equal(a.files[y.sheet].sheets['היום'].cells[1][1], 'b task');
+});
+
+test('links: up to three, names optional, only web addresses', () => {
+  const a = at('2026-12-23 10:00');
+  a.seed([{ title: 'x', id: 'x', date: '2026-12-23', links: 'Menu | https://a.example/1, https://b.example/2\nhttps://c.example\nhttps://d.example' },
+    { title: 'bad', id: 'bad', date: '2026-12-23', links: 'nothing here' }]);
+  const { view } = a.post({ action: 'view' });
+  assert.equal(view.links, true);
+  assert.deepEqual(view.today[0].links, [{ name: 'Menu', url: 'https://a.example/1' }, { name: '', url: 'https://b.example/2' }, { name: '', url: 'https://c.example' }]);
+  assert.match(view.today[1].problem, /לינקים/); assert.deepEqual(view.today[1].links, []);
+  const set = links => a.post({ action: 'update', id: 'bad', fields: { links } });
+  const long = 'https://a.example/' + 'q'.repeat(1500);
+  assert.deepEqual(set('Two words | ' + long + '\nhttps://b.example/?a=1,2|3').view.today[1].links, [{ name: 'Two words', url: long }, { name: '', url: 'https://b.example/?a=1,2|3' }]);
+  assert.match(set('javascript:alert(1)').message, /לינקים/);
+  assert.match(set('https://a.b https://a.b https://a.b https://a.b').message, /לינקים/);
+  assert.deepEqual(set('').view.today[1].links, []);
+});
+
+test('links: on shared tasks too, also in a shared sheet made before them', () => {
+  const { me, her, add, shared } = couple();
+  const cells = shared()['משימות'].cells, i = cells[0].indexOf('לינקים');
+  cells[0].splice(i, 1);
+  const x = add(me, 'x', 'Dana');
+  me({ action: 'update', id: x.id, fields: { links: 'https://a.example' } });
+  assert.equal(get(her({ action: 'view' }), x.id).links[0].url, 'https://a.example');
+  assert.equal(get(her({ action: 'view' }), x.id).who, 'Dana');
 });
 
 function couple() {
@@ -291,7 +317,7 @@ test('together: rows copied between sheets get ids of their own', () => {
   const { a, me, add, shared } = couple();
   me({ action: 'add', fields: { title: 'mine' } }); add(me, 'ours', 'Noam');
   const ours = shared()['משימות'].cells, own = a.sheets['משימות'].cells;
-  ours.push([...own[1], '', '', '']); own.push(ours[1].slice(0, 18));
+  ours.push([...own[1], '', '', '']); own.push(ours[1].slice(0, 19));
   const ids = all(me({ action: 'view' }).view).map(i => i.id);
   assert.equal(ids.length, 4); assert.equal(new Set(ids).size, 4); assert.equal(ids.filter(i => i.startsWith('s-')).length, 2);
 });

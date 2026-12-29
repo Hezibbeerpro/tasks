@@ -10,8 +10,8 @@ back.seed([
   { title: 'להשקות את העציצים', repeat: 'יום', date: iso(-30), time: '07:00', reminders: '07:00, 09:30', remind: 'כן' },
   { title: 'מתיחות', repeat: 'יום', date: iso(-30) },
   { title: 'לשתות מים', repeat: 'שעות', every: '3', date: iso(-30), time: '08:00', untilTime: '20:00' },
-  { title: 'להדפיס טופס', date: iso(0) }, { title: 'להחזיר ספר לספרייה', date: iso(-1) },
-  { title: 'לכתוב מייל', date: iso(0), time: '09:00' }, { title: 'לחדש ביטוח', date: iso(4), note: 'להשוות מחירים' },
+  { title: 'להדפיס טופס', date: iso(0), links: 'הטופס | https://example.com/form' }, { title: 'להחזיר ספר לספרייה', date: iso(-1) },
+  { title: 'לכתוב מייל', date: iso(0), time: '09:00' }, { title: 'לחדש ביטוח', date: iso(4), note: 'להשוות מחירים', links: 'השוואה | https://example.com/a\nhttps://www.example.org/very/long' },
   { title: 'לנקות מסננים', repeat: 'חודש', date: iso(-20) }, { title: 'לקנות נורה', date: iso(-3), doneAt: iso(-1) + ' 10:00' },
 ]);
 const types = { '.woff2': 'font/woff2', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };

@@ -72,11 +72,14 @@
   <button type="button" id="switch">החלפת משתמש</button>
 </main>
 
+<div id="links" role="group" aria-label="לינקים" hidden></div>
+
 <dialog id="editor">
   <form id="edit-form">
     <label>משימה<input name="title" required maxlength="500"></label>
     <label>הערה<input name="note" maxlength="500"></label>
     <label id="who-box" hidden>מי מבצע<select name="who"></select></label>
+    <fieldset id="link-box"><legend>לינקים, עד שלושה</legend><div id="link-rows"></div></fieldset>
     <div class="pair">
       <label><span id="date-label">תאריך</span><input name="date" type="date" required></label>
       <label>שעה<input name="time" type="time"></label>
