@@ -8,7 +8,7 @@
  * with "s-", and each names who does it; that person also gets it in their own list.
  */
 const TZ = 'Asia/Jerusalem';
-const GOOGLE_CLIENT_ID = ''; // the same as in config.js; an address of the page at Google, not a secret
+const GOOGLE_CLIENT_ID = '127647791481-8s29nce24r95rfgl1sjj1nd5o1pilu7l.apps.googleusercontent.com'; // the same as in config.js; an address of the page at Google, not a secret
 const SESSION_DAYS = 400;       // a device stays signed in this long
 const DAY_STARTS_AT = 2;        // the day turns over at 02:00
 const KEEP_DONE_DAYS = 14;      // a finished one-time task stays on the page this long
