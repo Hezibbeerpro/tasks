@@ -31,8 +31,11 @@ input, select, textarea { width: 100%; min-height: 44px; padding: 8px 12px; bord
 .error { color: var(--red); margin: 8px 0 0; }
 .error:empty { display: none; }
 
-#login-form { max-width: 320px; margin: 18vh auto 0; display: grid; gap: 10px; }
-#login-form h1 { margin: 0 0 8px; }
+#enter { max-width: 320px; margin: 18vh auto 0; display: grid; gap: 14px; }
+#login-form { display: grid; gap: 10px; }
+#google-box { min-height: 44px; color-scheme: light; }
+#by-code { border-color: transparent; background: none; color: var(--soft); }
+#enter .error { margin: 0; }
 
 header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 0 16px; margin-bottom: 20px; }
 h1 { margin: 0; font-size: 34px; line-height: 1.15; font-weight: 600; }

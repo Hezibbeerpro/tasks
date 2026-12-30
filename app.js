@@ -16,7 +16,7 @@ async function call(body) {
     if (!res.ok) throw new Error();
     res = await res.json();
   } catch { throw Object.assign(new Error('אין חיבור לגיליון'), { offline: true }); }
-  if (res.error === 'code') { signOut('הקוד לא נכון'); throw new Error('הקוד לא נכון'); }
+  if (res.error === 'code') { const why = /^g-/.test(localStorage.getItem(CODE)) ? 'צריך להיכנס שוב' : 'הקוד לא נכון'; signOut(why); throw new Error(why); }
   if (res.error) throw new Error(res.message);
   return res;
 }
@@ -93,8 +93,39 @@ function signOut(message) {
   forget();
   view = null;
   $('lists').replaceChildren(); $('rest').replaceChildren(); $('together').hidden = true;
+  askWho(message);
+}
+
+/* ---------- entering ---------- */
+
+/** Google's button is fetched only here, so a signed-in page never waits for it. */
+let googleReady = null; // not "google": that name is the library's
+function askWho(message) {
   $('app').hidden = true; $('login').hidden = false;
   $('login-error').textContent = message || '';
+  if (!window.GOOGLE_CLIENT_ID) return;
+  $('google-box').hidden = false; $('by-code').hidden = false; $('login-form').hidden = true;
+  googleReady ??= new Promise((done, fail) => {
+    const s = el('script'); s.src = 'https://accounts.google.com/gsi/client?hl=he'; s.onload = done; s.onerror = fail;
+    document.head.append(s);
+  }).then(() => {
+    const id = window.google.accounts.id;
+    id.initialize({ client_id: window.GOOGLE_CLIENT_ID, callback: r => entered(r.credential) });
+    id.renderButton($('google-box'), { type: 'standard', theme: 'outline', size: 'large', shape: 'pill', text: 'signin_with', locale: 'he', width: Math.min(320, $('google-box').clientWidth) });
+  }).catch(() => { googleReady = null; $('login-error').textContent ||= 'הכניסה עם Google לא נטענה. אפשר להיכנס עם קוד'; byCode(); });
+}
+function byCode() { $('by-code').hidden = true; $('login-form').hidden = false; }
+$('by-code').addEventListener('click', () => { byCode(); $('code').focus(); });
+
+/** Google said who this is; the script answers with a key for this device, kept where a code would be. */
+async function entered(credential) {
+  $('login-error').textContent = 'נכנסים…';
+  try {
+    const r = await call({ action: 'google', credential });
+    localStorage.setItem(CODE, r.key);
+    localStorage.setItem(CACHE, JSON.stringify(r.view));
+    start();
+  } catch (e) { $('login-error').textContent = e.message; }
 }
 
 function say(text) { updating(false); $('status').textContent = text; $('status').hidden = !text; }
@@ -595,7 +626,8 @@ $('remove').addEventListener('click', () => {
 // Another person on this device. The reload also drops any answer still on its way to the last one.
 $('switch').addEventListener('click', () => {
   const unsaved = pending || outbox().length;
-  if (!confirm(unsaved ? 'יש שינויים שאולי עוד לא נשמרו בגיליון. לצאת בכל זאת?' : 'לצאת? כדי לחזור צריך את קוד הכניסה.')) return;
+  if (!confirm(unsaved ? 'יש שינויים שאולי עוד לא נשמרו בגיליון. לצאת בכל זאת?' : 'לצאת? כדי לחזור צריך להיכנס שוב.')) return;
+  if (/^g-/.test(localStorage.getItem(CODE))) call({ action: 'leave' }).catch(() => {});
   forget(); location.reload();
 });
 addEventListener('storage', e => { if (e.key === CODE) location.reload(); });
@@ -611,8 +643,8 @@ $('together').open = localStorage.getItem(TOGETHER) === '1';
 $('together').addEventListener('toggle', () => localStorage.setItem(TOGETHER, $('together').open ? '1' : ''));
 
 function start() {
-  if (!window.TASKS_API) { $('login').hidden = false; $('login-error').textContent = 'האתר עוד לא חובר לגיליון (config.js)'; return; }
-  if (!localStorage.getItem(CODE)) { $('login').hidden = false; return; }
+  if (!window.TASKS_API) return askWho('האתר עוד לא חובר לגיליון (config.js)');
+  if (!localStorage.getItem(CODE)) return askWho();
   $('login').hidden = true; $('app').hidden = false;
   try { view = roll(JSON.parse(localStorage.getItem(CACHE))); } catch { view = null; }
   if (view) render(); else $('lists').replaceChildren(...Array.from({ length: 5 }, () => el('div', 'ghost')));

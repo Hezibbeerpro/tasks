@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="robots" content="noindex">
-<meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; worker-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self' https://script.google.com https://*.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; font-src 'self'; worker-src 'self'; img-src 'self' data:; manifest-src 'self'; connect-src 'self' https://script.google.com https://*.googleusercontent.com https://accounts.google.com/gsi/; base-uri 'none'; form-action 'none'">
 <title>משימות</title>
 <link rel="icon" href="icon.svg">
 <link rel="manifest" href="manifest.webmanifest">
@@ -18,13 +18,17 @@
 </head>
 <body>
 <main id="login" hidden>
+  <div id="enter">
+  <h1>משימות</h1>
+  <div id="google-box" hidden></div>
+  <p id="login-error" class="error" role="alert"></p>
+  <button type="button" id="by-code" hidden>כניסה עם קוד</button>
   <form id="login-form">
-    <h1>משימות</h1>
     <label for="code">קוד כניסה</label>
     <input id="code" dir="ltr" autocomplete="current-password" autocapitalize="characters" spellcheck="false" required>
     <button class="primary">כניסה</button>
-    <p id="login-error" class="error" role="alert"></p>
   </form>
+  </div>
 </main>
 
 <main id="app" hidden>

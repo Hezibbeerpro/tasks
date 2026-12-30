@@ -322,6 +322,48 @@ test('together: rows copied between sheets get ids of their own', () => {
   assert.equal(ids.length, 4); assert.equal(new Set(ids).size, 4); assert.equal(ids.filter(i => i.startsWith('s-')).length, 2);
 });
 
+test('google: only a connected account, only a sign-in meant for this page', () => {
+  const a = at('2026-12-23 10:00');
+  a.seed([{ title: 'owner task', id: 'mine' }]);
+  a.answers.push('Dana', '', 'NO'); a.ctx.addUser();
+  const token = (email, more) => { const id = 't' + Math.random(); a.tokens[id] = { aud: 'page.apps.googleusercontent.com', iss: 'https://accounts.google.com', exp: String(Date.now() / 1000 + 3600), email, email_verified: 'true', ...more }; return id; };
+  const enter = credential => a.post({ code: null, action: 'google', credential });
+  assert.match(enter(token('no.am@gmail.com')).message, /לא מחובר/);
+  a.answers.push('הגיליון הזה', 'no.am@gmail.com'); a.ctx.connectGoogle();
+  a.answers.push('Dana', 'Dana@example.com'); a.ctx.connectGoogle();
+  const mine = enter(token('Noam@gmail.com')), hers = enter(token('dana@example.com'));
+  assert.deepEqual(titles(mine.view.today), ['owner task']); assert.deepEqual(hers.view.today, []); assert.equal(hers.view.school, false);
+  assert.match(mine.key, /^g-[0-9a-f]{64}$/); assert.ok(!JSON.stringify(a.store).includes(mine.key));
+  const view = key => a.post({ code: key, action: 'view' });
+  assert.deepEqual(titles(view(mine.key).view.today), ['owner task']); assert.deepEqual(view(hers.key).view.today, []);
+  assert.equal(a.post({ code: hers.key, action: 'remove', id: 'mine' }).error, 'failed');
+  for (const bad of [{ aud: 'other-page' }, { iss: 'https://evil.example' }, { exp: '1' }, { email_verified: 'false' }]) assert.match(enter(token('noam@gmail.com', bad)).message, /לא אושרה/);
+  for (const t of ['made-up', '', undefined]) assert.match(enter(t).message, /לא אושרה/);
+  for (const k of ['g-', 'g-' + '0'.repeat(64), mine.key.toUpperCase()]) assert.equal(view(k).error, 'code');
+  assert.ok(view('test test test test').view); // the code still works
+  // the address of one person cannot open two lists
+  a.answers.push('Dana', 'noam@gmail.com'); a.ctx.connectGoogle(); assert.match(a.shown.at(-1), /משתמש אחר/);
+  a.answers.push('Dana', 'not mail'); a.ctx.connectGoogle(); assert.match(a.shown.at(-1), /לא כתובת/);
+  // leaving, disconnecting, replacing the code and removing each close the door
+  const second = enter(token('noam@gmail.com')).key;
+  a.post({ code: mine.key, action: 'leave' }); assert.equal(view(mine.key).error, 'code'); assert.ok(view(second).view);
+  a.answers.push('הגיליון הזה', ''); a.ctx.connectGoogle(); assert.equal(view(second).error, 'code'); assert.ok(view(hers.key).view);
+  assert.match(enter(token('noam@gmail.com')).message, /לא מחובר/); assert.match(enter(token('')).message, /לא מחובר/);
+  a.answers.push('Dana', 'YES'); a.ctx.replaceCode(); assert.equal(view(hers.key).error, 'code');
+  const again = enter(token('dana@example.com')).key; assert.ok(view(again).view);
+  const s = Object.keys(a.store).find(k => k.startsWith('SESSION:')); a.store[s] = JSON.stringify({ ...JSON.parse(a.store[s]), at: Date.now() - 401 * 864e5 });
+  assert.equal(view(again).error, 'code');
+  const last = enter(token('dana@example.com')).key; assert.equal(Object.keys(a.store).filter(k => k.startsWith('SESSION:')).length, 1);
+  a.answers.push('YES'); a.ctx.removeUser(); assert.equal(view(last).error, 'code'); assert.match(enter(token('dana@example.com')).message, /לא מחובר/);
+  assert.equal(a.answers.length, 0);
+  const off = load({ now: '2026-12-23 10:00' }, ''); assert.match(off.post({ action: 'google', credential: 'x' }).message, /לא הוגדרה/);
+});
+
+test('the page and the script name the same Google client', async () => {
+  const fs = await import('node:fs'), read = f => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8').match(/GOOGLE_CLIENT_ID = '([^']*)'/)[1];
+  assert.equal(read('config.js'), read('apps-script/Code.gs'));
+});
+
 test('move: private to shared and back, with everything on it', () => {
   const { a, me, her, add, shared } = couple();
   a.seed([{ title: 'x', id: 'x', date: '2026-12-01', repeat: 'שבוע', days: 'ג', time: '09:00', note: 'n', links: 'M | https://a.example', remind: 'כן', reminders: '08:00', star: 'כן', doneAt: '2026-12-22 09:00' },

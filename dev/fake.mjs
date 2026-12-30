@@ -1,9 +1,10 @@
 // Runs Code.gs outside Google, against an in-memory sheet. Sample data only.
 import vm from 'node:vm';
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 
-export function load(clock) {
-  const store = { CODE: 'TEST-TEST-TEST-TEST' }, files = {}, answers = [], shown = [];
+export function load(clock, clientId = 'page.apps.googleusercontent.com') {
+  const store = { CODE: 'TEST-TEST-TEST-TEST' }, files = {}, tokens = {}, answers = [], shown = [];
   const makeSheet = () => {
     const s = { cells: [] };
     const range = (r, c, h = 1, w = 1) => {
@@ -46,18 +47,20 @@ export function load(clock) {
       openById: id => { if (!files[id]) throw new Error('no file ' + id); return files[id]; },
       create: () => { const b = makeBook('new-sheet-id-' + String(Object.keys(files).length).padStart(20, '0')); b.insertSheet('Sheet1'); return b; },
     },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: k => store[k] ?? null, setProperty: (k, v) => { store[k] = v; } }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => store[k] ?? null, setProperty: (k, v) => { store[k] = v; }, getProperties: () => ({ ...store }), deleteProperty: k => { delete store[k]; } }) },
+    // What Google would answer about each sign-in is in `tokens`.
+    UrlFetchApp: { fetch: url => { const t = tokens[new URL(url).searchParams.get('id_token')]; return { getResponseCode: () => t ? 200 : 400, getContentText: () => JSON.stringify(t || { error: 'invalid_token' }) }; } },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-    Utilities: { DigestAlgorithm: {}, computeDigest: () => [...crypto.getRandomValues(new Int8Array(32))], formatDate: () => clock.now, getUuid: () => crypto.randomUUID() },
+    Utilities: { DigestAlgorithm: {}, computeDigest: (_, text) => [...new Int8Array(createHash('sha256').update(text).digest())], formatDate: () => clock.now, getUuid: () => crypto.randomUUID() },
     ContentService: { MimeType: {}, createTextOutput: t => ({ text: t, setMimeType() { return this; } }) },
   });
-  vm.runInContext(fs.readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8').replace(/GOOGLE_CLIENT_ID = '[^']*'/, "GOOGLE_CLIENT_ID = '" + clientId + "'"), ctx);
   const get = n => vm.runInContext(n, ctx);
   const COLS = get('COLS'), keys = Object.keys(COLS);
   const tasks = book.insertSheet('משימות');
   tasks.cells = [keys.map(k => COLS[k])];
   return {
-    get, sheets, files, store, ctx, answers, shown,
+    get, sheets, files, store, tokens, ctx, answers, shown,
     seed: rows => rows.forEach(r => tasks.cells.push(keys.map(k => r[k] ?? ''))),
     post: body => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ code: 'test test test test', ...body }) } }).text),
   };

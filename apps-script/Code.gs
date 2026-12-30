@@ -3,10 +3,13 @@
  * One script serves everyone: the entry code says whose sheet a request reads and writes.
  * No task or code is stored in this file: tasks are in each person's sheet, and the entry
  * codes are in the script's private properties.
+ * A person whose Google account was connected from the menu can enter with it instead of the code.
  * Two people can also hold a third sheet together ("משפחתי"). Its tasks have ids that start
  * with "s-", and each names who does it; that person also gets it in their own list.
  */
 const TZ = 'Asia/Jerusalem';
+const GOOGLE_CLIENT_ID = ''; // the same as in config.js; an address of the page at Google, not a secret
+const SESSION_DAYS = 400;       // a device stays signed in this long
 const DAY_STARTS_AT = 2;        // the day turns over at 02:00
 const KEEP_DONE_DAYS = 14;      // a finished one-time task stays on the page this long
 const DEFAULT_REMINDER = '08:00'; // active reminder on a task with no hour at all
@@ -287,12 +290,53 @@ const safe = v => /^[=+]/.test(v) ? "'" + v : v;
 
 /** The owner (this very sheet) first, then everyone added from the menu. */
 function users() {
-  return [{ name: OWNER, sheet: '', code: props().getProperty('CODE'), school: true }].concat(added());
+  return [{ name: OWNER, sheet: '', code: props().getProperty('CODE'), email: props().getProperty('EMAIL') || '', school: true }].concat(added());
 }
 const OWNER = 'הגיליון הזה';
 const added = () => JSON.parse(props().getProperty('USERS') || '[]');
 const saveAdded = list => props().setProperty('USERS', JSON.stringify(list));
-const userOf = code => users().find(u => u.code && normalCode(u.code) === normalCode(code));
+const userOf = code => /^g-/.test(code || '') ? sessionUser(code) : users().find(u => u.code && normalCode(u.code) === normalCode(code));
+
+/* Entering with Google: Google vouches for the address once, and the device gets a long random key
+ * of its own. Only a fingerprint of the key is kept, one property for each device. */
+const SESSION = 'SESSION:';
+const fingerprint = key => SESSION + Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, key).map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('');
+const expired = s => Date.now() - s.at > SESSION_DAYS * 864e5;
+function sessionUser(key) {
+  const s = JSON.parse(props().getProperty(fingerprint(key)) || 'null');
+  return s && !expired(s) ? users().find(u => u.sheet === s.sheet) : undefined;
+}
+/** Signs out every device of one person that entered with Google (or only clears old ones). */
+function dropSessions(user) {
+  const all = props().getProperties();
+  Object.keys(all).filter(k => k.indexOf(SESSION) === 0).forEach(k => {
+    const s = JSON.parse(all[k]);
+    if (expired(s) || (user && s.sheet === user.sheet)) props().deleteProperty(k);
+  });
+}
+/** Gmail ignores dots and capitals, so they must not lock anyone out. */
+const sameMail = m => {
+  const at = String(m || '').trim().toLowerCase().split('@');
+  return at.length !== 2 ? '' : (at[1] === 'gmail.com' || at[1] === 'googlemail.com' ? at[0].replace(/\./g, '') + '@gmail.com' : at.join('@'));
+};
+/** The address Google confirms for this sign-in, meant for this page and not for another. */
+function googleMail(credential) {
+  if (!GOOGLE_CLIENT_ID) throw new Error('הכניסה עם Google עוד לא הוגדרה');
+  let res;
+  try { res = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(String(credential || '')), { muteHttpExceptions: true }); }
+  catch (err) { throw new Error('לא הצלחתי לבדוק מול Google: ' + err.message); }
+  const t = res.getResponseCode() === 200 ? JSON.parse(res.getContentText()) : {};
+  const fine = t.aud === GOOGLE_CLIENT_ID && /^(https:\/\/)?accounts\.google\.com$/.test(t.iss) && Number(t.exp) * 1000 > Date.now() && String(t.email_verified) === 'true';
+  if (!fine) throw new Error('הכניסה עם Google לא אושרה. אפשר לנסות שוב');
+  return t.email;
+}
+function enter(credential) {
+  const mail = sameMail(googleMail(credential)), user = mail && users().find(u => sameMail(u.email) === mail);
+  if (!user) throw new Error('החשבון הזה לא מחובר לרשימת משימות');
+  const key = 'g-' + (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+  locked(() => { dropSessions(); props().setProperty(fingerprint(key), JSON.stringify({ sheet: user.sheet, at: Date.now() })); });
+  return { key: key, user: user };
+}
 
 // Whose sheet this run works on. Every request is a run of its own, and picks it first.
 let openBook = null;
@@ -491,9 +535,12 @@ function doGet() {
 function doPost(e) {
   let out;
   try {
-    const req = JSON.parse(e.postData.contents), user = userOf(req.code);
-    if (!user) out = { error: 'code' };
-    else { out = handle(req, user); out.view.school = !!user.school; }
+    const req = JSON.parse(e.postData.contents), entry = req.action === 'google' ? enter(req.credential) : null;
+    const user = entry ? entry.user : userOf(req.code);
+    if (entry) req.action = 'view';
+    if (req.action === 'leave') { if (/^g-/.test(req.code || '')) props().deleteProperty(fingerprint(req.code)); out = {}; }
+    else if (!user) out = { error: 'code' };
+    else { out = handle(req, user); out.view.school = !!user.school; if (entry) out.key = entry.key; }
   } catch (err) {
     out = { error: 'failed', message: err.message };
   }
@@ -541,7 +588,7 @@ function handle(req, user) {
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('משימות')
-    .addItem('הצגת קודי הכניסה', 'showCode').addItem('החלפת קוד כניסה', 'replaceCode').addSeparator()
+    .addItem('הצגת קודי הכניסה', 'showCode').addItem('החלפת קוד כניסה', 'replaceCode').addItem('חיבור חשבון Google', 'connectGoogle').addSeparator()
     .addItem('הוספת משתמש', 'addUser').addItem('הסרת משתמש', 'removeUser').addSeparator()
     .addItem('הקמת "משפחתי"', 'setupTogether').addItem('הכנת הגיליון', 'setup').addToUi();
 }
@@ -629,11 +676,28 @@ function confirmed(title, text) {
   return ui.alert(title, text, ui.ButtonSet.YES_NO) === ui.Button.YES;
 }
 
+/** Which Google account opens whose list. Changing it signs out the devices that used the last one. */
+function connectGoogle() {
+  const title = 'חיבור חשבון Google', user = pickUser(title, users());
+  if (!user) return;
+  const mail = ask(title, 'כתובת המייל של חשבון Google של ' + user.name + (user.email ? '\nעכשיו: ' + user.email : '') + '\nלניתוק, להשאיר ריק:');
+  if (mail === null) return;
+  if (mail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return say(title, 'זו לא כתובת מייל');
+  if (mail && users().some(u => u.sheet !== user.sheet && sameMail(u.email) === sameMail(mail))) return say(title, 'הכתובת הזאת כבר מחוברת למשתמש אחר');
+  locked(() => {
+    if (sameMail(mail) !== sameMail(user.email)) dropSessions(user);
+    if (!user.sheet) props().setProperty('EMAIL', mail);
+    else saveAdded(added().map(u => u.sheet === user.sheet ? Object.assign(u, { email: mail }) : u));
+  });
+  say(title, mail ? user.name + ': הכניסה עם ' + mail + ' מחוברת' : user.name + ': החשבון נותק');
+}
+
 function replaceCode() {
   const user = pickUser('החלפת קוד כניסה', users());
-  if (!user || !confirmed('החלפת קוד כניסה', 'הקוד הנוכחי של ' + user.name + ' יפסיק לעבוד בכל המכשירים. להחליף?')) return;
+  if (!user || !confirmed('החלפת קוד כניסה', 'הקוד הנוכחי של ' + user.name + ' יפסיק לעבוד, וכל המכשירים ינותקו, גם אלה שנכנסו עם Google. להחליף?')) return;
   if (!user.sheet) props().setProperty('CODE', newCode());
   else locked(() => saveAdded(added().map(u => u.sheet === user.sheet ? Object.assign(u, { code: newCode() }) : u)));
+  locked(() => dropSessions(user));
   showCode();
 }
 
@@ -641,7 +705,7 @@ function replaceCode() {
 function removeUser() {
   const user = pickUser('הסרת משתמש', added());
   if (!user || !confirmed('הסרת משתמש', 'להסיר את ' + user.name + '? הכניסה לאתר תיחסם. הגיליון והמשימות יישארו ב-Drive.')) return;
-  locked(() => saveAdded(added().filter(u => u.sheet !== user.sheet)));
+  locked(() => { saveAdded(added().filter(u => u.sheet !== user.sheet)); dropSessions(user); });
 }
 
 /** The list of two: the owner and one person. Running it again only changes the names shown. */

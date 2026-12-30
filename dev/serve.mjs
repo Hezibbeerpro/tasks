@@ -20,6 +20,9 @@ back.answers.push('דוגמה', '', 'NO'); back.ctx.addUser();
 const second = back.get('added()')[0].code;
 back.post({ code: second, action: 'add', fields: { title: 'לדוגמה, משתמש שני' } });
 back.answers.push('נועם', 'דנה'); back.ctx.setupTogether();
+// GOOGLE=some-id shows the button; a sign-in with the made-up token 'sample' is the first person's.
+back.tokens.sample = { aud: 'page.apps.googleusercontent.com', iss: 'accounts.google.com', exp: '9999999999', email: 'noam@example.com', email_verified: 'true' };
+back.answers.push('הגיליון הזה', 'noam@example.com'); back.ctx.connectGoogle();
 const give = (code, title, who, more) => back.post({ ...(code ? { code } : {}), action: 'add', shared: true, fields: { title, who, ...more } });
 give('', 'לקבוע תור לטכנאי', ''); give(second, 'להזמין מתנה', 'נועם'); give('', 'לשלם חשבון', 'דנה', { date: iso(3) }); give('', 'לסדר את המחסן', 'שנינו');
 http.createServer((req, res) => {
@@ -29,7 +32,7 @@ http.createServer((req, res) => {
     req.on('end', () => setTimeout(() => res.end(back.ctx.doPost({ postData: { contents: body } }).text), 1500));
     return;
   }
-  if (url === '/config.js' && !process.env.REAL) { res.setHeader('Content-Type', 'text/javascript'); return res.end("window.TASKS_API='/api'"); }
+  if (url === '/config.js' && !process.env.REAL) { res.setHeader('Content-Type', 'text/javascript'); return res.end("window.TASKS_API='/api';window.GOOGLE_CLIENT_ID='" + (process.env.GOOGLE || '') + "'"); }
   const file = path.join(root, url.endsWith('/') ? url + 'index.html' : url);
   if (!types[path.extname(file)] || !file.startsWith(root) || !fs.existsSync(file)) { res.statusCode = 404; return res.end(); }
   res.setHeader('Content-Type', types[path.extname(file)] + ';charset=utf-8');
