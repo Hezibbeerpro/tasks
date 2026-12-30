@@ -364,6 +364,15 @@ test('the page and the script name the same Google client', async () => {
   assert.equal(read('config.js'), read('apps-script/Code.gs'));
 });
 
+test('people: picked by number, or by name as it was copied', () => {
+  const a = at('2026-12-23 10:00');
+  a.answers.push('Dana', '', 'NO'); a.ctx.addUser();
+  const pick = v => { a.answers.push(v); return a.get('(v => (pickUser("t", users()) || {}).name)')(); };
+  assert.equal(pick('1'), 'הגיליון הזה'); assert.equal(pick(' 2. '), 'Dana'); assert.equal(pick('dana'), 'Dana');
+  assert.equal(pick('\u200f"הגיליון הזה"\u2069'), 'הגיליון הזה');
+  for (const bad of ['3', '0', '', 'Noa', null]) assert.equal(pick(bad), undefined);
+});
+
 test('move: private to shared and back, with everything on it', () => {
   const { a, me, her, add, shared } = couple();
   a.seed([{ title: 'x', id: 'x', date: '2026-12-01', repeat: 'שבוע', days: 'ג', time: '09:00', note: 'n', links: 'M | https://a.example', remind: 'כן', reminders: '08:00', star: 'כן', doneAt: '2026-12-22 09:00' },

@@ -665,10 +665,12 @@ function addUser() {
 /** Asks which person; the owner is an answer only where that makes sense. */
 function pickUser(title, list) {
   if (!list.length) { say(title, 'אין משתמשים נוספים'); return null; }
-  const name = list.length === 1 ? list[0].name : ask(title, 'של מי? לכתוב שם:\n' + list.map(u => u.name).join('\n'));
+  const name = list.length === 1 ? list[0].name : ask(title, 'של מי? לכתוב מספר:\n' + list.map((u, i) => (i + 1) + '. ' + (u.sheet ? u.name : 'שלי (' + u.name + ')')).join('\n'));
   if (name === null) return null;
-  const user = list.find(u => u.name === name);
-  if (!user) say(title, 'אין משתמש בשם ' + name);
+  // A name works too, whatever its capitals and the hidden marks that copying brings along.
+  const plain = v => v.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
+  const user = list.find(u => plain(u.name) === plain(name)) || list[Number(plain(name)) - 1];
+  if (!user) say(title, 'לא מצאתי את "' + name + '". צריך לכתוב מספר מהרשימה');
   return user || null;
 }
 function confirmed(title, text) {
