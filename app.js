@@ -5,17 +5,32 @@ let view = null, pending = 0, chain = Promise.resolve(), editing = null;
 
 /* ---------- talking to the sheet ---------- */
 
-async function call(body) {
-  let res;
+/** The reason in brackets tells a blocked address from a broken answer. */
+async function ask(body, keepalive) {
+  let why = 'הבקשה נחסמה או שאין רשת';
   try {
     // text/plain keeps this a "simple" request, which Apps Script can answer.
-    res = await fetch(window.TASKS_API, {
-      method: 'POST', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    const res = await fetch(window.TASKS_API, {
+      method: 'POST', keepalive, headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ code: localStorage.getItem(CODE), ...body }),
     });
+    why = 'תשובה לא תקינה, ' + res.status;
     if (!res.ok) throw new Error();
-    res = await res.json();
-  } catch { throw Object.assign(new Error('אין חיבור לגיליון'), { offline: true }); }
+    return await res.json();
+  } catch { throw Object.assign(new Error('אין חיבור לגיליון (' + why + ')'), { offline: true }); }
+}
+
+async function call(body) {
+  // Reading, entering and ticking end the same when asked twice. The second try goes
+  // without keepalive, which some browsers refuse across the script's redirect.
+  const again = ['view', 'google', 'done'].includes(body.action);
+  let res;
+  try { res = await ask(body, true); }
+  catch (first) {
+    if (!again) throw first;
+    await new Promise(done => setTimeout(done, 800));
+    res = await ask(body, false);
+  }
   if (res.error === 'code') { const why = /^g-/.test(localStorage.getItem(CODE)) ? 'צריך להיכנס שוב' : 'הקוד לא נכון'; signOut(why); throw new Error(why); }
   if (res.error) throw new Error(res.message);
   return res;
